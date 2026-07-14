@@ -11,6 +11,7 @@ from typing import Any
 
 from .model import Event
 from .parser import LogReadError, summarize_file
+from .profile import ProfileError, load_profile
 
 
 def _nonnegative(value: str) -> int:
@@ -37,17 +38,23 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--context", type=_nonnegative, default=3, help="preceding lines retained per event (default: 3)")
     parser.add_argument("--max-events", type=_nonnegative, default=100, help="maximum unique events per log (default: 100)")
+    parser.add_argument("--profile", metavar="FILE", help="strict JSON custom-diagnostic profile")
     return parser
 
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+    try:
+        profile = load_profile(args.profile) if args.profile else None
+    except ProfileError as error:
+        print(f"ci-log-summarizer: {error}", file=sys.stderr)
+        return 2
     reports: list[dict[str, Any]] = []
     found = False
     failed_read = False
     for value in args.logs:
         try:
-            summary = summarize_file(value, context_lines=args.context, max_events=args.max_events)
+            summary = summarize_file(value, context_lines=args.context, max_events=args.max_events, profile=profile)
         except LogReadError as error:
             reports.append({"log": _label(value), "error": {"code": "read-error", "message": str(error)}})
             failed_read = True

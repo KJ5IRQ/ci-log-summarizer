@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from .model import Event, Summary
+from .profile import Profile
 
 GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.*)$")
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
@@ -35,7 +36,7 @@ def _github_location(attributes: str | None) -> str | None:
     return location
 
 
-def _event_for_line(line: str, source_line: int, context: tuple[str, ...]) -> Event | None:
+def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profile: Profile | None = None) -> Event | None:
     if match := GITHUB_ERROR.match(line):
         return Event("github-error", match.group("message").strip() or "GitHub Actions error", source_line, _github_location(match.group("attributes")), context)
     if match := COMPILER_ERROR.match(line):
@@ -47,10 +48,14 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...]) -> Ev
         return Event("pytest-failure", match.group("message").strip(), source_line, match.group("node"), context)
     if match := UNITTEST_FAILURE.match(line):
         return Event(f"unittest-{match.group('kind').lower()}", match.group("test").strip(), source_line, None, context)
+    if profile:
+        for diagnostic in profile.diagnostics:
+            if match := diagnostic.pattern.match(line):
+                return Event(diagnostic.kind, match.group("message").strip(), source_line, match.groupdict().get("location"), context)
     return None
 
 
-def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100) -> Summary:
+def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
     """Extract unique failures without running any commands embedded in a log."""
 
     if context_lines < 0 or max_events < 0:
@@ -62,7 +67,7 @@ def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100) 
     seen: set[tuple[str, str | None, str]] = set()
     for index, line in enumerate(lines):
         context = tuple(lines[max(0, index - context_lines):index])
-        event = _event_for_line(line, index + 1, context)
+        event = _event_for_line(line, index + 1, context, profile)
         if event is None:
             continue
         key = (event.kind, event.location, event.message)
@@ -75,9 +80,9 @@ def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100) 
     return Summary(tuple(events))
 
 
-def summarize_file(path: str | Path, *, context_lines: int = 3, max_events: int = 100) -> Summary:
+def summarize_file(path: str | Path, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
     source = Path(path)
     try:
-        return summarize_text(source.read_text(encoding="utf-8"), context_lines=context_lines, max_events=max_events)
+        return summarize_text(source.read_text(encoding="utf-8"), context_lines=context_lines, max_events=max_events, profile=profile)
     except (OSError, UnicodeDecodeError) as error:
         raise LogReadError(f"cannot read {source.name}: {error}") from error

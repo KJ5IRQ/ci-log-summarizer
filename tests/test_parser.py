@@ -9,6 +9,7 @@ import unittest
 from pathlib import Path
 
 from ci_log_summarizer.parser import summarize_text
+from ci_log_summarizer.profile import ProfileError, load_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +30,28 @@ class ParserTests(unittest.TestCase):
             summarize_text("", context_lines=-1)
         with self.assertRaises(ValueError):
             summarize_text("", max_events=-1)
+
+    def test_checked_in_profile_extracts_custom_diagnostic(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profile_file = Path(directory) / "profile.json"
+            profile_file.write_text(json.dumps({"diagnostics": [{"kind": "lint-error", "pattern": "^LINT (?P<location>[^:]+): (?P<message>.+)$"}]}), encoding="utf-8")
+            summary = summarize_text("LINT docs/guide.md: heading is malformed\n", profile=load_profile(profile_file))
+        self.assertEqual("lint-error", summary.events[0].kind)
+        self.assertEqual("docs/guide.md", summary.events[0].location)
+        self.assertEqual("heading is malformed", summary.events[0].message)
+
+    def test_profile_validation_is_strict(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "profile.json"
+            path.write_text(json.dumps({"diagnostics": [{"kind": "x", "pattern": "^oops$"}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ProfileError, "named message group"):
+                load_profile(path)
+            path.write_text(json.dumps({"diagnostics": [{"kind": "x", "pattern": "oops (?P<message>.+)"}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ProfileError, "anchored"):
+                load_profile(path)
+            path.write_text(json.dumps({"diagnostics": [{"kind": "x", "pattern": "^(?P<message>x)(?P<other>y)$"}]}), encoding="utf-8")
+            with self.assertRaisesRegex(ProfileError, "unsupported named groups"):
+                load_profile(path)
 
 
 class CliTests(unittest.TestCase):
@@ -73,6 +96,16 @@ class CliTests(unittest.TestCase):
         self.assertEqual(2, missing.returncode)
         self.assertEqual("", missing.stderr)
         self.assertEqual("read-error", json.loads(missing.stdout)["logs"][0]["error"]["code"])
+
+    def test_invalid_profile_is_clean_exit_two(self) -> None:
+        log = self.root / "ci.log"
+        log.write_text("all green\n", encoding="utf-8")
+        profile = self.root / "profile.json"
+        profile.write_text('{"diagnostics": []}', encoding="utf-8")
+        result = self.run_cli("--profile", str(profile), str(log))
+        self.assertEqual(2, result.returncode)
+        self.assertIn("non-empty list", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
 
 if __name__ == "__main__":

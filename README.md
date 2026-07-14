@@ -14,11 +14,32 @@ links, and makes no network requests.
 Duplicate diagnostics are collapsed within each log. Context retains only a
 bounded number of preceding lines, defaulting to three.
 
+## Checked-in parser profiles
+
+Use `--profile .ci-log-summarizer.json` to add project-specific diagnostics.
+Profiles are strict JSON and only support anchored patterns with a named
+`message` group and an optional named `location` group:
+
+```json
+{
+  "diagnostics": [
+    {
+      "kind": "lint-error",
+      "pattern": "^LINT (?P<location>[^:]+): (?P<message>.+)$"
+    }
+  ]
+}
+```
+
+Unknown keys, duplicate kinds, unanchored/invalid patterns, and unsupported
+named groups are rejected with exit status 2.
+
 ## Usage
 
 ```sh
 ci-log-summarizer build.log test.log
 ci-log-summarizer --format json --context 5 --max-events 50 artifacts/ci.log
+ci-log-summarizer --profile .ci-log-summarizer.json build.log
 ```
 
 Exit status is `0` when no recognized failures are found, `1` when one or more
