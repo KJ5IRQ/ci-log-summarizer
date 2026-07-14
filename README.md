@@ -1,0 +1,36 @@
+# ci-log-summarizer
+
+A dependency-free Python 3.11+ CLI that extracts actionable failures from
+plain-text CI logs. It never executes commands embedded in logs, follows no
+links, and makes no network requests.
+
+## Recognized diagnostics
+
+- GitHub Actions `::error` annotations.
+- Conventional compiler diagnostics such as `src/main.c:12:4: error: ...`.
+- pytest `FAILED nodeid - message` summary entries.
+- unittest `FAIL:` and `ERROR:` summaries.
+
+Duplicate diagnostics are collapsed within each log. Context retains only a
+bounded number of preceding lines, defaulting to three.
+
+## Usage
+
+```sh
+ci-log-summarizer build.log test.log
+ci-log-summarizer --format json --context 5 --max-events 50 artifacts/ci.log
+```
+
+Exit status is `0` when no recognized failures are found, `1` when one or more
+are found, and `2` for invalid invocation or an unreadable log. JSON uses schema
+version 1 and basename-only log labels.
+
+## Development
+
+```sh
+PYTHONPATH=src python -m unittest discover -s tests -v
+python -m compileall -q src tests
+python -m venv .venv
+.venv/bin/pip install -e .
+.venv/bin/ci-log-summarizer --help
+```

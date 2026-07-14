@@ -1,0 +1,73 @@
+"""CLI for deterministic CI log summaries."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from collections.abc import Sequence
+from pathlib import Path
+from typing import Any
+
+from .model import Event
+from .parser import LogReadError, summarize_file
+
+
+def _nonnegative(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError as error:
+        raise argparse.ArgumentTypeError("must be an integer") from error
+    if parsed < 0:
+        raise argparse.ArgumentTypeError("must be non-negative")
+    return parsed
+
+
+def _label(value: str) -> str:
+    return Path(value).name or value
+
+
+def _event_json(event: Event) -> dict[str, Any]:
+    return {"context": list(event.context), "kind": event.kind, "location": event.location, "message": event.message, "source_line": event.source_line}
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(description="Extract common failures from plain-text CI logs without executing them.")
+    parser.add_argument("logs", nargs="+", metavar="LOG")
+    parser.add_argument("--format", choices=("text", "json"), default="text")
+    parser.add_argument("--context", type=_nonnegative, default=3, help="preceding lines retained per event (default: 3)")
+    parser.add_argument("--max-events", type=_nonnegative, default=100, help="maximum unique events per log (default: 100)")
+    return parser
+
+
+def main(argv: Sequence[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    reports: list[dict[str, Any]] = []
+    found = False
+    failed_read = False
+    for value in args.logs:
+        try:
+            summary = summarize_file(value, context_lines=args.context, max_events=args.max_events)
+        except LogReadError as error:
+            reports.append({"log": _label(value), "error": {"code": "read-error", "message": str(error)}})
+            failed_read = True
+            continue
+        events = list(summary.events)
+        found = found or bool(events)
+        reports.append({"log": _label(value), "events": [_event_json(event) for event in events]})
+    reports.sort(key=lambda item: (item["log"], json.dumps(item.get("error", {}), sort_keys=True)))
+    if args.format == "json":
+        print(json.dumps({"logs": reports, "schema_version": 1}, sort_keys=True, separators=(",", ":")))
+    else:
+        for report in reports:
+            if "error" in report:
+                print(f"ci-log-summarizer: {report['log']}: {report['error']['message']}", file=sys.stderr)
+                continue
+            for event in report["events"]:
+                location = f" [{event['location']}]" if event["location"] else ""
+                print(f"{report['log']}:{event['source_line']}: {event['kind']}{location}: {event['message']}")
+                for line in event["context"]:
+                    print(f"  | {line}")
+    if failed_read:
+        return 2
+    return 1 if found else 0
