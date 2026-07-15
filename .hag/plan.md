@@ -1,6 +1,6 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The initial log, stream, and filename hardening work is complete. A review of the GitHub Actions command grammar found a correctness and safety boundary still worth fixing: command properties and messages may percent-encode commas, percent signs, and line breaks. Parsing raw properties loses escaped delimiters; decoding after the existing normalizer could reintroduce control characters into events.
+Log/terminal hardening and GitHub Actions escaping are complete. The remaining useful parser gap is a major CI platform format: MSVC diagnostics use `file(line,column): error C####: message`, which the current GCC/Clang-style matcher misses entirely.
 
 ## 1. Sanitize untrusted log text and recognize colorized diagnostics — complete
 
@@ -16,16 +16,20 @@ Implemented in commit `1dffae1`: all user-visible log/profile labels and OS erro
 
 ## 4. Decode GitHub Actions annotation escaping without weakening terminal safety — complete
 
-**Priority:** highest — valid workflow-command annotations with escaped filenames are currently parsed incorrectly, and decoding their fields must not bypass normalization.
+Implemented in commit `4ed1b5c`: escaped GitHub annotation values decode once after attribute splitting and normalize again before entering events.
+
+## 5. Recognize Microsoft Visual C++ diagnostics — complete
+
+**Priority:** high — Windows CI failures commonly use MSVC's parenthesized locations and error codes; today they are silently omitted.
 
 **Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Decode percent escapes in GitHub `::error` attribute values and message after splitting raw comma-separated attributes, so escaped commas in filenames remain part of one value.
-- Run decoded values through the existing shared normalizer before building `Event` fields. Use one non-recursive decoding pass so escaped percent literals stay literal.
-- Preserve existing schema and attribute behavior for ordinary annotations.
-- Add parser and CLI JSON regressions for escaped commas/percent signs and encoded control characters; assert extracted locations/messages are useful and every emitted value remains terminal-safe.
-- Document supported GitHub Actions annotation escaping and its safety treatment.
+- Add a deterministic matcher for MSVC errors such as `src\\main.cpp(12,4): error C2143: message` and `main.c(8): fatal error C1083: message`.
+- Emit the existing `compiler-error` kind, preserving the path spelling and rendering locations as `file:line` or `file:line:column`; omit the MSVC code from the message.
+- Keep matching after the shared normalizer so colored MSVC output remains safe and recognized.
+- Add parser and subprocess JSON coverage for ordinary, fatal, columnless, and ANSI-colored diagnostics, including regression assertions for output safety.
+- Document the MSVC syntax alongside the existing compiler format.
 
-**Expected outcome:** common escaped GitHub annotations report correct locations while encoded terminal controls cannot reach text or JSON output.
+**Expected outcome:** GCC/Clang and MSVC compiler failures receive the same stable event schema across Linux and Windows CI.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`; run an escaped `::error` annotation through the installed CLI in JSON mode and check its decoded filename while confirming no control bytes appear.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored MSVC error through the installed CLI in JSON mode.

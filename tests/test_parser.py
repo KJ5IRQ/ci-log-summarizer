@@ -47,6 +47,21 @@ class ParserTests(unittest.TestCase):
         self.assertEqual("badmessage literal%0A", event.message)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_msvc_compiler_errors_with_and_without_columns(self) -> None:
+        summary = summarize_text(
+            "build started\n"
+            "\x1b[31msrc\\main.cpp(12,4): error C2143: syntax error: missing ';' before '}'\x1b[0m\n"
+            "main.c(8): fatal error C1083: Cannot open include file: 'missing.h'\n",
+            context_lines=1,
+        )
+        self.assertEqual(["compiler-error", "compiler-error"], [event.kind for event in summary.events])
+        self.assertEqual("src\\main.cpp:12:4", summary.events[0].location)
+        self.assertEqual("syntax error: missing ';' before '}'", summary.events[0].message)
+        self.assertEqual(("build started",), summary.events[0].context)
+        self.assertEqual("main.c:8", summary.events[1].location)
+        self.assertEqual("Cannot open include file: 'missing.h'", summary.events[1].message)
+        self.assert_safe_event_values(summary)
+
     def test_limits_and_negative_arguments(self) -> None:
         self.assertEqual((), summarize_text("FAIL: test_one\n", max_events=0).events)
         with self.assertRaises(ValueError):
@@ -234,6 +249,17 @@ class CliTests(unittest.TestCase):
         event = json.loads(result.stdout)["logs"][0]["events"][0]
         self.assertEqual("src,generated%.c:14:3", event["location"])
         self.assertEqual("badmessage", event["message"])
+
+    def test_cli_json_extracts_colored_msvc_diagnostic_safely(self) -> None:
+        log = self.root / "msvc.log"
+        log.write_text("\x1b[31msrc\\main.cpp(12,4): error C2143: syntax error\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("compiler-error", event["kind"])
+        self.assertEqual("src\\main.cpp:12:4", event["location"])
+        self.assertEqual("syntax error", event["message"])
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
         clean = self.run_cli("-", input_text="all green\n")
