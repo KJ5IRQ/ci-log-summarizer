@@ -82,6 +82,31 @@ class ParserTests(unittest.TestCase):
         self.assertIn("cannot use value", summary.events[1].message)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_two_line_rust_errors_with_bounded_pending_state(self) -> None:
+        summary = summarize_text(
+            "compiling crate\n"
+            "\x1b[31merror[E0425]: cannot find value `missing` in this scope\x1b[0m\n"
+            "\x1b[36m --> src/main.rs:2:5\x1b[0m\n"
+            "error: plain failure\n"
+            " --> src/lib.rs:8:1\n"
+            "error[E0308]: stale header\n"
+            "this is not a location\n"
+            "error[E0425]: cannot find value `missing` in this scope\n"
+            " --> src/main.rs:2:5\n",
+            context_lines=1,
+        )
+        self.assertEqual(2, len(summary.events))
+        coded, uncoded = summary.events
+        self.assertEqual("compiler-error", coded.kind)
+        self.assertEqual("E0425: cannot find value `missing` in this scope", coded.message)
+        self.assertEqual("src/main.rs:2:5", coded.location)
+        self.assertEqual(2, coded.source_line)
+        self.assertEqual(("compiling crate",), coded.context)
+        self.assertEqual("plain failure", uncoded.message)
+        self.assertEqual("src/lib.rs:8:1", uncoded.location)
+        self.assertEqual(4, uncoded.source_line)
+        self.assert_safe_event_values(summary)
+
     def test_limits_and_negative_arguments(self) -> None:
         self.assertEqual((), summarize_text("FAIL: test_one\n", max_events=0).events)
         with self.assertRaises(ValueError):
@@ -291,6 +316,22 @@ class CliTests(unittest.TestCase):
         self.assertEqual("compiler-error", event["kind"])
         self.assertEqual("pkg/main.go:12:4", event["location"])
         self.assertEqual("undefined: missingName", event["message"])
+
+    def test_cli_json_extracts_colored_rust_diagnostic_safely(self) -> None:
+        log = self.root / "rust.log"
+        log.write_text(
+            "\x1b[31merror[E0425]: cannot find value `missing` in this scope\x1b[0m\n"
+            "\x1b[36m --> src/main.rs:2:5\x1b[0m\n",
+            encoding="utf-8",
+        )
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("compiler-error", event["kind"])
+        self.assertEqual("src/main.rs:2:5", event["location"])
+        self.assertEqual("E0425: cannot find value `missing` in this scope", event["message"])
+        self.assertEqual(1, event["source_line"])
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
         clean = self.run_cli("-", input_text="all green\n")

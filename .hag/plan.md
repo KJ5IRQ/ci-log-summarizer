@@ -1,22 +1,24 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-All parser formats and prior terminal-safety work are complete. Review found one remaining inconsistent error path: an `OSError` or decode failure raised while iterating `sys.stdin` is interpolated with raw `str(error)`, unlike file and profile errors that use `safe_error_detail`. An unusual stdin backend can therefore still place terminal controls in output.
+Prior hardening and one-line compiler formats are complete. The next high-value format gap is Rust: rustc emits an error header followed by a separate `--> file:line:column` location line. A line-only matcher cannot join them, so ordinary Rust compiler failures remain invisible.
 
-## 1–6. Log safety, streaming, filename safety, GitHub escaping, MSVC, and Go diagnostics — complete
+## 1–7. Terminal safety, streaming, GitHub annotations, MSVC, Go, and stdin error safety — complete
 
-Implemented in commits `c6a9e11`, `4485bd3`, `1dffae1`, `4ed1b5c`, `3c1825d`, and `e8cbe16`.
+Implemented in commits `c6a9e11`, `4485bd3`, `1dffae1`, `4ed1b5c`, `3c1825d`, `e8cbe16`, and `3d70e1f`.
 
-## 7. Apply safe error rendering to stdin iteration failures — complete
+## 8. Recognize two-line Rust compiler diagnostics — complete
 
-**Priority:** highest — the CLI promises terminal-safe output, and stdin has one remaining exception-rendering path outside the shared sanitizer.
+**Priority:** high — Rust CI commonly reports `error[E####]: message` followed by `--> path.rs:line:column`; without small bounded parser state these actionable errors are omitted.
 
-**Files:** `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
+**Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Replace raw stdin exception interpolation with the existing shared `safe_error_detail` helper while retaining the stable `<stdin>` label and read-error schema.
-- Add a regression with an iterable stdin surrogate that raises an `OSError` containing OSC/CSI controls. Exercise both text stderr and JSON report paths through `cli.main` with redirected streams.
-- Assert the emitted messages retain a useful safe detail and contain no ESC/C0/C1 controls or injected payload.
-- Document that read errors from stdin receive the same normalization treatment as file/profile errors.
+- Add a bounded pending-header state to `summarize_lines()` for a Rust error header immediately followed by its location line. Do not buffer the log or change source-line semantics.
+- Emit the existing `compiler-error` kind using the header's physical line number and preceding context, with the Rust code retained in the message and the following `file:line:column` as location.
+- Clear a pending header if the next physical line is not a Rust location, avoiding broad matches and stale state.
+- Keep both header and location on the existing normalization path so ANSI-colored Rust diagnostics remain safe.
+- Add parser and subprocess JSON regressions for coded/uncoded errors, colors, source lines, context, unmatched headers, deduplication, and terminal safety.
+- Document Rust's two-line diagnostic form.
 
-**Expected outcome:** all error rendering paths, including unusual stdin reader failures, are terminal-safe.
+**Expected outcome:** rustc errors are summarized consistently with other compiler failures while parsing remains incremental and bounded.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored Rust error plus location through the installed CLI in JSON mode.

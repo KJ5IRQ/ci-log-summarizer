@@ -16,6 +16,8 @@ serializing JSON, or printing.
   `src/main.c:12:4: error: ...`, plus MSVC diagnostics such as
   `src\\main.cpp(12,4): error C2143: ...`, and Go diagnostics such as
   `pkg/main.go:12:4: undefined: name`.
+- Rust two-line diagnostics such as `error[E0425]: ...` followed immediately by
+  `--> src/main.rs:12:4`.
 - pytest `FAILED nodeid - message` summary entries.
 - unittest `FAIL:` and `ERROR:` summaries.
 

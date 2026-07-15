@@ -16,6 +16,8 @@ GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
 MSVC_ERROR = re.compile(r"^(?P<file>.+?)\((?P<line>\d+)(?:,(?P<column>\d+))?\):\s*(?:fatal\s+)?error(?:\s+[A-Z]+\d+)?:\s*(?P<message>.+)$", re.IGNORECASE)
 GO_COMPILER_ERROR = re.compile(r"^(?P<file>.+\.go):(?P<line>\d+):(?P<column>\d+):\s*(?P<message>.+)$", re.IGNORECASE)
+RUST_ERROR_HEADER = re.compile(r"^error(?:\[(?P<code>[A-Z]\d+)\])?:\s*(?P<message>.+)$", re.IGNORECASE)
+RUST_LOCATION = re.compile(r"^\s*-->\s+(?P<file>.+):(?P<line>\d+):(?P<column>\d+)\s*$")
 PYTEST_FAILURE = re.compile(r"^FAILED\s+(?P<node>\S+)\s+-\s+(?P<message>.+)$")
 UNITTEST_FAILURE = re.compile(r"^(?P<kind>FAIL|ERROR):\s+(?P<test>.+)$")
 
@@ -88,6 +90,7 @@ def summarize_lines(lines: Iterable[str], *, context_lines: int = 3, max_events:
     events: list[Event] = []
     seen: set[tuple[str, str | None, str]] = set()
     context: deque[str] = deque(maxlen=context_lines)
+    pending_rust: tuple[str, int, tuple[str, ...]] | None = None
     for source_line, raw_line in enumerate(lines, start=1):
         # Splitting only at LF keeps source lines tied to physical CI-log lines;
         # remaining line-ending/control characters are handled by normalization.
@@ -96,18 +99,26 @@ def summarize_lines(lines: Iterable[str], *, context_lines: int = 3, max_events:
         if raw_line.endswith("\r"):
             raw_line = raw_line[:-1]
         line = normalize_text(raw_line)
-        event = _event_for_line(line, source_line, tuple(context), profile)
+        event: Event | None = None
+        if pending_rust:
+            if match := RUST_LOCATION.match(line):
+                message, header_line, header_context = pending_rust
+                location = f"{match.group('file')}:{match.group('line')}:{match.group('column')}"
+                event = Event("compiler-error", message, header_line, location, header_context)
+            pending_rust = None
         if event is None:
-            context.append(line)
-            continue
-        key = (event.kind, event.location, event.message)
-        if key in seen:
-            context.append(line)
-            continue
-        seen.add(key)
-        events.append(event)
-        if len(events) >= max_events:
-            break
+            event = _event_for_line(line, source_line, tuple(context), profile)
+        if match := RUST_ERROR_HEADER.match(line):
+            code = match.group("code")
+            message = match.group("message").strip()
+            pending_rust = (f"{code}: {message}" if code else message, source_line, tuple(context))
+        if event is not None:
+            key = (event.kind, event.location, event.message)
+            if key not in seen:
+                seen.add(key)
+                events.append(event)
+                if len(events) >= max_events:
+                    break
         context.append(line)
     return Summary(tuple(events))
 
