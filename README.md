@@ -13,6 +13,8 @@ serializing JSON, or printing.
   message values (such as `%2C` in a filename). Decoded controls are neutralized
   before they can enter a report.
 - Azure Pipelines `##[error]message` annotations.
+- TeamCity `##teamcity[buildProblem description='...']` service messages. Its
+  pipe-escaped descriptions are decoded and normalized before reporting.
 - Conventional GCC/Clang compiler diagnostics such as
   `src/main.c:12:4: error: ...`, plus MSVC diagnostics such as
   `src\\main.cpp(12,4): error C2143: ...`, and Go diagnostics such as

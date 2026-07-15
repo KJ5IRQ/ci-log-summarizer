@@ -71,6 +71,26 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(4, empty.source_line)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_teamcity_build_problems_with_strict_escape_handling(self) -> None:
+        summary = summarize_text(
+            "setup\n"
+            "\x1b[31m##teamcity[buildProblem description='can|[t deploy || worker|]']\x1b[0m\n"
+            "##teamcity[buildProblem description='can|[t deploy || worker|]']\n"
+            "##teamcity[buildProblem description='bad|nmessage']\n"
+            "##teamcity[buildProblem details='missing description']\n"
+            "##teamcity[buildProblem description='unterminated]\n",
+            context_lines=1,
+        )
+        self.assertEqual(2, len(summary.events))
+        deployment, encoded_control = summary.events
+        self.assertEqual("teamcity-build-problem", deployment.kind)
+        self.assertEqual("can[t deploy | worker]", deployment.message)
+        self.assertEqual(2, deployment.source_line)
+        self.assertEqual(("setup",), deployment.context)
+        self.assertEqual("badmessage", encoded_control.message)
+        self.assertEqual(4, encoded_control.source_line)
+        self.assert_safe_event_values(summary)
+
     def test_extracts_msvc_compiler_errors_with_and_without_columns(self) -> None:
         summary = summarize_text(
             "build started\n"
@@ -345,6 +365,17 @@ class CliTests(unittest.TestCase):
         self.assert_terminal_safe_output(result.stdout)
         event = json.loads(result.stdout)["logs"][0]["events"][0]
         self.assertEqual("azure-error", event["kind"])
+        self.assertEqual("deployment failed", event["message"])
+        self.assertEqual(1, event["source_line"])
+
+    def test_cli_json_extracts_colored_teamcity_build_problem_safely(self) -> None:
+        log = self.root / "teamcity.log"
+        log.write_text("\x1b[31m##teamcity[buildProblem description='deployment failed']\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("teamcity-build-problem", event["kind"])
         self.assertEqual("deployment failed", event["message"])
         self.assertEqual(1, event["source_line"])
 

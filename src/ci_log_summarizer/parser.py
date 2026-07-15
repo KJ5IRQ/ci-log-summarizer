@@ -14,6 +14,7 @@ from .sanitize import normalize_text, safe_error_detail, safe_label
 
 GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.*)$")
 AZURE_ERROR = re.compile(r"^##\[error\](?P<message>.*)$", re.IGNORECASE)
+TEAMCITY_BUILD_PROBLEM = re.compile(r"^##teamcity\[buildProblem(?:\s+(?P<attributes>.*))?\]$")
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
 MSVC_ERROR = re.compile(r"^(?P<file>.+?)\((?P<line>\d+)(?:,(?P<column>\d+))?\):\s*(?:fatal\s+)?error(?:\s+[A-Z]+\d+)?:\s*(?P<message>.+)$", re.IGNORECASE)
 GO_COMPILER_ERROR = re.compile(r"^(?P<file>.+\.go):(?P<line>\d+):(?P<column>\d+):\s*(?P<message>.+)$", re.IGNORECASE)
@@ -48,6 +49,50 @@ def _github_location(attributes: str | None) -> str | None:
     return location
 
 
+def _teamcity_attributes(attributes: str) -> dict[str, str] | None:
+    """Decode strictly delimited TeamCity service-message attributes."""
+
+    values: dict[str, str] = {}
+    index = 0
+    escapes = {"|": "|", "'": "'", "n": "\n", "r": "\r", "[": "[", "]": "]"}
+    while index < len(attributes):
+        while index < len(attributes) and attributes[index].isspace():
+            index += 1
+        if index >= len(attributes):
+            break
+        key_start = index
+        while index < len(attributes) and (attributes[index].isalnum() or attributes[index] in "_-"):
+            index += 1
+        if key_start == index or index >= len(attributes) or attributes[index] != "=":
+            return None
+        key = attributes[key_start:index]
+        index += 1
+        if index >= len(attributes) or attributes[index] != "'":
+            return None
+        index += 1
+        value: list[str] = []
+        while index < len(attributes):
+            character = attributes[index]
+            if character == "'":
+                index += 1
+                break
+            if character == "|":
+                index += 1
+                if index >= len(attributes) or attributes[index] not in escapes:
+                    return None
+                value.append(escapes[attributes[index]])
+                index += 1
+                continue
+            value.append(character)
+            index += 1
+        else:
+            return None
+        if index < len(attributes) and not attributes[index].isspace():
+            return None
+        values[key] = normalize_text("".join(value))
+    return values
+
+
 def _compiler_event(match: re.Match[str], source_line: int, context: tuple[str, ...]) -> Event:
     location = f"{match.group('file')}:{match.group('line')}"
     if match.group("column"):
@@ -61,6 +106,10 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profi
         return Event("github-error", message, source_line, _github_location(match.group("attributes")), context)
     if match := AZURE_ERROR.match(line):
         return Event("azure-error", match.group("message").strip() or "Azure Pipelines error", source_line, None, context)
+    if match := TEAMCITY_BUILD_PROBLEM.match(line):
+        attributes = _teamcity_attributes(match.group("attributes") or "")
+        if attributes and attributes.get("description"):
+            return Event("teamcity-build-problem", attributes["description"].strip(), source_line, None, context)
     if match := COMPILER_ERROR.match(line):
         return _compiler_event(match, source_line, context)
     if match := MSVC_ERROR.match(line):

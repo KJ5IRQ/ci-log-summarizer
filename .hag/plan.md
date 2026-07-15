@@ -1,23 +1,24 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The parser, safety boundaries, streaming API, and release metadata are complete. A common CI-provider format remains unsupported: Azure Pipelines emits failure annotations as `##[error]message`, which are currently omitted despite serving the same role as GitHub Actions `::error` commands.
+The current parser covers GitHub Actions and Azure Pipelines annotations, but another established CI format remains absent: TeamCity emits explicit build failures as service messages such as `##teamcity[buildProblem description='...']`. Those messages use their own pipe escaping, so decoding them must occur before event construction and be normalized afterward.
 
-## 1–14. Terminal safety, streaming, profiles, diagnostics, CLI safety, package API, and release metadata — complete
+## 1–15. Terminal safety, streaming, profiles, diagnostics, CLI safety, package API, release metadata, and Azure annotations — complete
 
-Implemented in commits through `65b2a76`.
+Implemented in commits through `c3575ad`.
 
-## 15. Recognize Azure Pipelines error annotations — complete
+## 16. Recognize TeamCity build-problem service messages safely — complete
 
-**Priority:** high — Azure Pipelines users receive explicit `##[error]` failure markers, and excluding them makes the tool needlessly GitHub-specific.
+**Priority:** high — TeamCity emits explicit build failures that otherwise disappear from summaries, and its pipe escape syntax can encode line/control characters.
 
 **Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Add a deterministic full-line matcher for Azure Pipelines `##[error]message` annotations.
-- Emit an `azure-error` event with the existing source-line/context/deduplication semantics and a nonempty fallback message for an empty annotation.
-- Run it after shared normalization so ANSI-colored lines and embedded terminal controls remain safe.
-- Add parser and subprocess JSON regressions for ordinary and colored Azure errors, context, empty messages, deduplication, and terminal-safe serialized output.
-- Document Azure Pipelines annotation support alongside GitHub Actions.
+- Add a strict whole-line matcher for `##teamcity[buildProblem ...]` service messages and extract the required `description` attribute.
+- Parse single-quoted TeamCity attributes with documented pipe escapes (`||`, `|'`, `|n`, `|r`, `|[`, `|]`) without treating escaped quotes/brackets as delimiters.
+- Normalize decoded descriptions before event construction; malformed/no-description messages must not create events.
+- Emit `teamcity-build-problem` events with existing source-line/context/deduplication behavior.
+- Add parser and subprocess JSON regressions for ordinary, colored, escaped, malformed, duplicate, and encoded-control messages, asserting terminal-safe output.
+- Document TeamCity support and the normalization treatment.
 
-**Expected outcome:** explicit failure markers from both major hosted CI providers are summarized consistently without additional dependencies or network access.
+**Expected outcome:** explicit build failures from TeamCity join other hosted-CI annotations without weakening terminal-safety guarantees.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored `##[error]` line through the installed CLI in JSON mode.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored TeamCity build-problem message through the installed CLI in JSON mode.
