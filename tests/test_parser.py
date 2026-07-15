@@ -8,7 +8,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from ci_log_summarizer.parser import summarize_text
+from ci_log_summarizer.parser import LogReadError, summarize_file, summarize_lines, summarize_text
 from ci_log_summarizer.profile import ProfileError, load_profile
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -42,6 +42,27 @@ class ParserTests(unittest.TestCase):
             summarize_text("", context_lines=-1)
         with self.assertRaises(ValueError):
             summarize_text("", max_events=-1)
+
+    def test_summarize_lines_is_incremental_and_keeps_bounded_context(self) -> None:
+        def lines() -> object:
+            yield "discarded first\n"
+            yield "discarded second\n"
+            yield "retained first\n"
+            yield "retained second\n"
+            yield "FAIL: test_stream (tests.StreamTests)\n"
+            raise AssertionError("parser consumed input after reaching max_events")
+
+        summary = summarize_lines(lines(), context_lines=2, max_events=1)
+        self.assertEqual(1, len(summary.events))
+        self.assertEqual(5, summary.events[0].source_line)
+        self.assertEqual(("retained first", "retained second"), summary.events[0].context)
+
+    def test_invalid_utf8_during_streamed_file_read_is_a_log_read_error(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "invalid.log"
+            log.write_bytes(b"setup\nFAIL: test_invalid\n\xff")
+            with self.assertRaisesRegex(LogReadError, r"cannot read invalid\.log"):
+                summarize_file(log)
 
     def test_checked_in_profile_extracts_custom_diagnostic(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -99,12 +120,13 @@ class CliTests(unittest.TestCase):
     def tearDown(self) -> None:
         self.tempdir.cleanup()
 
-    def run_cli(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def run_cli(self, *args: str, input_text: str | None = None) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             [sys.executable, "-m", "ci_log_summarizer", *args],
             cwd=self.root,
             env=os.environ | {"PYTHONPATH": str(ROOT / "src")},
             text=True,
+            input=input_text,
             capture_output=True,
             check=False,
         )
@@ -159,6 +181,38 @@ class CliTests(unittest.TestCase):
                 any(ord(character) < 32 and character != "\n" or 127 <= ord(character) <= 159 for character in output),
                 repr(output),
             )
+
+    def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
+        clean = self.run_cli("-", input_text="all green\n")
+        self.assertEqual(0, clean.returncode)
+        self.assertEqual("", clean.stdout)
+        text = self.run_cli("-", input_text="FAIL: test_stdin (tests.StdinTests)\n")
+        self.assertEqual(1, text.returncode)
+        self.assertIn("<stdin>:1: unittest-fail: test_stdin (tests.StdinTests)", text.stdout)
+        json_result = self.run_cli("--format", "json", "-", input_text="FAIL: test_stdin (tests.StdinTests)\n")
+        self.assertEqual(1, json_result.returncode)
+        document = json.loads(json_result.stdout)
+        self.assertEqual("<stdin>", document["logs"][0]["log"])
+        self.assertEqual("unittest-fail", document["logs"][0]["events"][0]["kind"])
+
+    def test_duplicate_stdin_is_an_exit_two_usage_error(self) -> None:
+        result = self.run_cli("-", "-", input_text="FAIL: test_unused\n")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("at most one '-' log operand", result.stderr)
+
+    def test_same_basename_reports_have_stable_serialized_order(self) -> None:
+        alpha = self.root / "alpha" / "ci.log"
+        zulu = self.root / "zulu" / "ci.log"
+        alpha.parent.mkdir()
+        zulu.parent.mkdir()
+        alpha.write_text("FAIL: test_alpha\n", encoding="utf-8")
+        zulu.write_text("FAIL: test_zulu\n", encoding="utf-8")
+        first = self.run_cli("--format", "json", str(zulu), str(alpha))
+        second = self.run_cli("--format", "json", str(alpha), str(zulu))
+        self.assertEqual(1, first.returncode)
+        self.assertEqual(first.stdout, second.stdout)
+        document = json.loads(first.stdout)
+        self.assertEqual(["test_alpha", "test_zulu"], [report["events"][0]["message"] for report in document["logs"]])
 
 
 if __name__ == "__main__":

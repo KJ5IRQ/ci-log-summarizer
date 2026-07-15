@@ -18,7 +18,7 @@ The parser and custom-profile MVP are complete and its seven tests pass. The nex
 
 **Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`; pipe a generated colored compiler error plus an OSC payload through the installed CLI and verify the error is reported while the escape payload is absent.
 
-## 2. Stream large logs and support standard input
+## 2. Stream large logs and support standard input — complete
 
 **Priority:** high — CI logs are commonly piped and can be hundreds of megabytes.
 

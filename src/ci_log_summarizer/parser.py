@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import re
+from collections import deque
+from collections.abc import Iterable
 from pathlib import Path
 
 from .model import Event, Summary
@@ -128,36 +130,55 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profi
     return None
 
 
-def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
-    """Extract unique failures without running any commands embedded in a log."""
+def summarize_lines(lines: Iterable[str], *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
+    """Extract unique failures from an incrementally supplied sequence of lines.
+
+    Each item is one physical line and may retain its LF or CRLF terminator.
+    Only ``context_lines`` normalized predecessors and ``max_events`` events
+    are retained. Iteration stops as soon as the event limit is reached.
+    """
 
     if context_lines < 0 or max_events < 0:
         raise ValueError("context_lines and max_events must be non-negative")
-    # Splitting only at LF keeps source lines tied to physical CI-log lines;
-    # remaining line-ending/control characters are handled by normalization.
-    lines = [_normalize_line(line) for line in text.split("\n")]
     if max_events == 0:
         return Summary(())
     events: list[Event] = []
     seen: set[tuple[str, str | None, str]] = set()
-    for index, line in enumerate(lines):
-        context = tuple(lines[max(0, index - context_lines):index])
-        event = _event_for_line(line, index + 1, context, profile)
+    context: deque[str] = deque(maxlen=context_lines)
+    for source_line, raw_line in enumerate(lines, start=1):
+        # Splitting only at LF keeps source lines tied to physical CI-log lines;
+        # remaining line-ending/control characters are handled by normalization.
+        if raw_line.endswith("\n"):
+            raw_line = raw_line[:-1]
+        if raw_line.endswith("\r"):
+            raw_line = raw_line[:-1]
+        line = _normalize_line(raw_line)
+        event = _event_for_line(line, source_line, tuple(context), profile)
         if event is None:
+            context.append(line)
             continue
         key = (event.kind, event.location, event.message)
         if key in seen:
+            context.append(line)
             continue
         seen.add(key)
         events.append(event)
         if len(events) >= max_events:
             break
+        context.append(line)
     return Summary(tuple(events))
+
+
+def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
+    """Compatibility wrapper around :func:`summarize_lines` for a text value."""
+
+    return summarize_lines(text.split("\n"), context_lines=context_lines, max_events=max_events, profile=profile)
 
 
 def summarize_file(path: str | Path, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
     source = Path(path)
     try:
-        return summarize_text(source.read_text(encoding="utf-8"), context_lines=context_lines, max_events=max_events, profile=profile)
+        with source.open(encoding="utf-8") as log:
+            return summarize_lines(log, context_lines=context_lines, max_events=max_events, profile=profile)
     except (OSError, UnicodeDecodeError) as error:
         raise LogReadError(f"cannot read {source.name}: {error}") from error

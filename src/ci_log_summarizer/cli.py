@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .model import Event
-from .parser import LogReadError, summarize_file
+from .parser import LogReadError, summarize_file, summarize_lines
 from .profile import ProfileError, load_profile
 
 
@@ -25,6 +25,8 @@ def _nonnegative(value: str) -> int:
 
 
 def _label(value: str) -> str:
+    if value == "-":
+        return "<stdin>"
     return Path(value).name or value
 
 
@@ -43,7 +45,10 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if args.logs.count("-") > 1:
+        parser.error("at most one '-' log operand is allowed")
     try:
         profile = load_profile(args.profile) if args.profile else None
     except ProfileError as error:
@@ -54,7 +59,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     failed_read = False
     for value in args.logs:
         try:
-            summary = summarize_file(value, context_lines=args.context, max_events=args.max_events, profile=profile)
+            if value == "-":
+                summary = summarize_lines(sys.stdin, context_lines=args.context, max_events=args.max_events, profile=profile)
+            else:
+                summary = summarize_file(value, context_lines=args.context, max_events=args.max_events, profile=profile)
+        except (OSError, UnicodeDecodeError) as error:
+            error = LogReadError(f"cannot read <stdin>: {error}")
+            reports.append({"log": _label(value), "error": {"code": "read-error", "message": str(error)}})
+            failed_read = True
+            continue
         except LogReadError as error:
             reports.append({"log": _label(value), "error": {"code": "read-error", "message": str(error)}})
             failed_read = True
@@ -62,7 +75,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         events = list(summary.events)
         found = found or bool(events)
         reports.append({"log": _label(value), "events": [_event_json(event) for event in events]})
-    reports.sort(key=lambda item: (item["log"], json.dumps(item.get("error", {}), sort_keys=True)))
+    reports.sort(key=lambda item: (item["log"], json.dumps(item, sort_keys=True, separators=(",", ":"))))
     if args.format == "json":
         print(json.dumps({"logs": reports, "schema_version": 1}, sort_keys=True, separators=(",", ":")))
     else:

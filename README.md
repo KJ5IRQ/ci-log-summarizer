@@ -42,11 +42,15 @@ named groups are rejected with exit status 2.
 ci-log-summarizer build.log test.log
 ci-log-summarizer --format json --context 5 --max-events 50 artifacts/ci.log
 ci-log-summarizer --profile .ci-log-summarizer.json build.log
+producer | ci-log-summarizer -
 ```
 
 Exit status is `0` when no recognized failures are found, `1` when one or more
 are found, and `2` for invalid invocation or an unreadable log. JSON uses schema
-version 1 and basename-only log labels.
+version 1 and basename-only log labels. `-` reads UTF-8 text from standard input
+without closing it and is labeled `<stdin>`; it may be specified once. Files are
+read incrementally, and the public `summarize_lines(iterable, ...)` API likewise
+keeps only the configured preceding context and event limit in memory.
 
 ## Development
 
