@@ -62,6 +62,22 @@ class ParserTests(unittest.TestCase):
         self.assertEqual("Cannot open include file: 'missing.h'", summary.events[1].message)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_go_compiler_errors_without_matching_other_colon_lines(self) -> None:
+        summary = summarize_text(
+            "# example.com/project/pkg\n"
+            "\x1b[31mpkg/main.go:12:4: undefined: missingName\x1b[0m\n"
+            "C:\\work\\tool.go:7:2: cannot use value (variable of type int) as string value\n"
+            "notes.txt:1:2: ordinary log text\n",
+            context_lines=1,
+        )
+        self.assertEqual(["compiler-error", "compiler-error"], [event.kind for event in summary.events])
+        self.assertEqual("pkg/main.go:12:4", summary.events[0].location)
+        self.assertEqual("undefined: missingName", summary.events[0].message)
+        self.assertEqual(("# example.com/project/pkg",), summary.events[0].context)
+        self.assertEqual("C:\\work\\tool.go:7:2", summary.events[1].location)
+        self.assertIn("cannot use value", summary.events[1].message)
+        self.assert_safe_event_values(summary)
+
     def test_limits_and_negative_arguments(self) -> None:
         self.assertEqual((), summarize_text("FAIL: test_one\n", max_events=0).events)
         with self.assertRaises(ValueError):
@@ -260,6 +276,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual("compiler-error", event["kind"])
         self.assertEqual("src\\main.cpp:12:4", event["location"])
         self.assertEqual("syntax error", event["message"])
+
+    def test_cli_json_extracts_colored_go_diagnostic_safely(self) -> None:
+        log = self.root / "go.log"
+        log.write_text("\x1b[31mpkg/main.go:12:4: undefined: missingName\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("compiler-error", event["kind"])
+        self.assertEqual("pkg/main.go:12:4", event["location"])
+        self.assertEqual("undefined: missingName", event["message"])
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
         clean = self.run_cli("-", input_text="all green\n")

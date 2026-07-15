@@ -14,7 +14,8 @@ serializing JSON, or printing.
   before they can enter a report.
 - Conventional GCC/Clang compiler diagnostics such as
   `src/main.c:12:4: error: ...`, plus MSVC diagnostics such as
-  `src\\main.cpp(12,4): error C2143: ...`.
+  `src\\main.cpp(12,4): error C2143: ...`, and Go diagnostics such as
+  `pkg/main.go:12:4: undefined: name`.
 - pytest `FAILED nodeid - message` summary entries.
 - unittest `FAIL:` and `ERROR:` summaries.
 

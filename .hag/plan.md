@@ -1,35 +1,39 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-Log/terminal hardening and GitHub Actions escaping are complete. The remaining useful parser gap is a major CI platform format: MSVC diagnostics use `file(line,column): error C####: message`, which the current GCC/Clang-style matcher misses entirely.
+Terminal safety, streaming, GitHub Actions escaping, and MSVC support are complete. A practical remaining format gap is Go: `go build`/`go test` compiler failures normally use `file.go:line:column: message` without the word `error`, so the existing conventional matcher omits them.
 
 ## 1. Sanitize untrusted log text and recognize colorized diagnostics — complete
 
-Implemented in commits `c6a9e11` and `4485bd3`: event content, context, and serialized text are normalized before matching and output; ANSI-colored diagnostics and profile matches work; parsing is incremental and stdin is supported.
+Implemented in commits `c6a9e11` and `4485bd3`.
 
 ## 2. Stream large logs and support standard input — complete
 
-Implemented in commit `4485bd3`: `summarize_lines()` streams with bounded look-behind, regular files iterate UTF-8 text, stdin uses `-`, and colliding basename reports have a serialized tiebreaker.
+Implemented in commit `4485bd3`.
 
 ## 3. Sanitize externally supplied filenames in every user-visible diagnostic — complete
 
-Implemented in commit `1dffae1`: all user-visible log/profile labels and OS error details use the shared terminal-control normalizer and safe fallbacks.
+Implemented in commit `1dffae1`.
 
 ## 4. Decode GitHub Actions annotation escaping without weakening terminal safety — complete
 
-Implemented in commit `4ed1b5c`: escaped GitHub annotation values decode once after attribute splitting and normalize again before entering events.
+Implemented in commit `4ed1b5c`.
 
 ## 5. Recognize Microsoft Visual C++ diagnostics — complete
 
-**Priority:** high — Windows CI failures commonly use MSVC's parenthesized locations and error codes; today they are silently omitted.
+Implemented in commit `3c1825d`: parenthesized MSVC locations, error codes, fatal errors, colors, and JSON coverage are supported.
+
+## 6. Recognize Go compiler diagnostics — complete
+
+**Priority:** high — Go CI reports compiler failures without an `error:` token, making a common failure class invisible to the current tool.
 
 **Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Add a deterministic matcher for MSVC errors such as `src\\main.cpp(12,4): error C2143: message` and `main.c(8): fatal error C1083: message`.
-- Emit the existing `compiler-error` kind, preserving the path spelling and rendering locations as `file:line` or `file:line:column`; omit the MSVC code from the message.
-- Keep matching after the shared normalizer so colored MSVC output remains safe and recognized.
-- Add parser and subprocess JSON coverage for ordinary, fatal, columnless, and ANSI-colored diagnostics, including regression assertions for output safety.
-- Document the MSVC syntax alongside the existing compiler format.
+- Add a narrowly scoped matcher for Go source diagnostics in the form `path.go:line:column: message`, including paths containing Windows drive prefixes.
+- Emit the existing `compiler-error` event kind with `file:line:column` location and the original useful message; retain existing GCC/Clang precedence for diagnostics that already contain `error:`.
+- Apply the matcher only after shared normalization, so ANSI-colored Go output remains recognized and terminal-safe.
+- Add parser and subprocess JSON tests for ordinary and colored Go diagnostics, preserving contexts, line numbers, schema, and output-safety guarantees.
+- Document Go syntax in the recognized compiler formats.
 
-**Expected outcome:** GCC/Clang and MSVC compiler failures receive the same stable event schema across Linux and Windows CI.
+**Expected outcome:** Go compiler errors are summarized consistently with C/C++ errors without broad, noisy matching of arbitrary colon-delimited log lines.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored MSVC error through the installed CLI in JSON mode.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored Go diagnostic through the installed CLI in JSON mode.
