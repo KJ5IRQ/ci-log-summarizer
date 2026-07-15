@@ -12,7 +12,8 @@ serializing JSON, or printing.
 - GitHub Actions `::error` annotations, including percent-escaped property and
   message values (such as `%2C` in a filename). Decoded controls are neutralized
   before they can enter a report.
-- Azure Pipelines `##[error]message` annotations.
+- Azure Pipelines `##[error]message` annotations and structured
+  `##vso[task.logissue type=error;...]message` commands.
 - TeamCity `##teamcity[buildProblem description='...']` service messages. Its
   pipe-escaped descriptions are decoded and normalized before reporting.
 - Conventional GCC/Clang compiler diagnostics such as

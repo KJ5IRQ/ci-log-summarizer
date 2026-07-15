@@ -14,6 +14,7 @@ from .sanitize import normalize_text, safe_error_detail, safe_label
 
 GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.*)$")
 AZURE_ERROR = re.compile(r"^##\[error\](?P<message>.*)$", re.IGNORECASE)
+AZURE_LOG_ISSUE = re.compile(r"^##vso\[task\.logissue\s+(?P<attributes>[^\]]*)\](?P<message>.*)$", re.IGNORECASE)
 TEAMCITY_BUILD_PROBLEM = re.compile(r"^##teamcity\[buildProblem(?:\s+(?P<attributes>.*))?\]$")
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
 MSVC_ERROR = re.compile(r"^(?P<file>.+?)\((?P<line>\d+)(?:,(?P<column>\d+))?\):\s*(?:fatal\s+)?error(?:\s+[A-Z]+\d+)?:\s*(?P<message>.+)$", re.IGNORECASE)
@@ -93,6 +94,30 @@ def _teamcity_attributes(attributes: str) -> dict[str, str] | None:
     return values
 
 
+def _azure_log_issue_attributes(attributes: str) -> dict[str, str] | None:
+    values: dict[str, str] = {}
+    for part in attributes.split(";"):
+        if not part.strip():
+            continue
+        key, separator, value = part.partition("=")
+        if not separator or not key.strip():
+            return None
+        values[key.strip().lower()] = value.strip()
+    return values
+
+
+def _azure_location(attributes: dict[str, str]) -> str | None:
+    source = attributes.get("sourcepath")
+    if not source:
+        return None
+    location = source
+    if attributes.get("linenumber"):
+        location += f":{attributes['linenumber']}"
+        if attributes.get("columnnumber"):
+            location += f":{attributes['columnnumber']}"
+    return location
+
+
 def _compiler_event(match: re.Match[str], source_line: int, context: tuple[str, ...]) -> Event:
     location = f"{match.group('file')}:{match.group('line')}"
     if match.group("column"):
@@ -106,6 +131,11 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profi
         return Event("github-error", message, source_line, _github_location(match.group("attributes")), context)
     if match := AZURE_ERROR.match(line):
         return Event("azure-error", match.group("message").strip() or "Azure Pipelines error", source_line, None, context)
+    if match := AZURE_LOG_ISSUE.match(line):
+        attributes = _azure_log_issue_attributes(match.group("attributes"))
+        if attributes and attributes.get("type", "").lower() == "error":
+            message = match.group("message").strip() or "Azure DevOps error"
+            return Event("azure-error", message, source_line, _azure_location(attributes), context)
     if match := TEAMCITY_BUILD_PROBLEM.match(line):
         attributes = _teamcity_attributes(match.group("attributes") or "")
         if attributes and attributes.get("description"):

@@ -1,24 +1,24 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The current parser covers GitHub Actions and Azure Pipelines annotations, but another established CI format remains absent: TeamCity emits explicit build failures as service messages such as `##teamcity[buildProblem description='...']`. Those messages use their own pipe escaping, so decoding them must occur before event construction and be normalized afterward.
+GitHub, Azure display markers, and TeamCity build problems are supported. Azure DevOps also provides a structured logging command, `##vso[task.logissue type=error;sourcepath=...;linenumber=...;columnnumber=...]message`, which carries precise locations that the display-marker matcher cannot recover.
 
-## 1–15. Terminal safety, streaming, profiles, diagnostics, CLI safety, package API, release metadata, and Azure annotations — complete
+## 1–16. Terminal safety, streaming, profiles, diagnostics, CLI safety, package API, release metadata, Azure display markers, and TeamCity service messages — complete
 
-Implemented in commits through `c3575ad`.
+Implemented in commits through `82229c0`.
 
-## 16. Recognize TeamCity build-problem service messages safely — complete
+## 17. Recognize structured Azure DevOps log-issue errors — complete
 
-**Priority:** high — TeamCity emits explicit build failures that otherwise disappear from summaries, and its pipe escape syntax can encode line/control characters.
+**Priority:** high — structured Azure errors carry source paths and positions; omitting them loses the most actionable data from an explicit CI failure signal.
 
 **Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Add a strict whole-line matcher for `##teamcity[buildProblem ...]` service messages and extract the required `description` attribute.
-- Parse single-quoted TeamCity attributes with documented pipe escapes (`||`, `|'`, `|n`, `|r`, `|[`, `|]`) without treating escaped quotes/brackets as delimiters.
-- Normalize decoded descriptions before event construction; malformed/no-description messages must not create events.
-- Emit `teamcity-build-problem` events with existing source-line/context/deduplication behavior.
-- Add parser and subprocess JSON regressions for ordinary, colored, escaped, malformed, duplicate, and encoded-control messages, asserting terminal-safe output.
-- Document TeamCity support and the normalization treatment.
+- Match whole-line `##vso[task.logissue ...]message` commands and parse their semicolon-delimited attributes deterministically.
+- Emit only `type=error` issues as `azure-error`; ignore other issue types without broad matching.
+- Build a stable `sourcepath:linenumber:columnnumber` location when provided, retaining useful message/fallback, context, deduplication, and physical source lines.
+- Keep matching after shared normalization so color/control-bearing commands remain terminal-safe.
+- Add parser and subprocess JSON coverage for structured locations, source-only/empty-message cases, non-error issues, colors, deduplication, and output safety.
+- Document structured Azure DevOps command support.
 
-**Expected outcome:** explicit build failures from TeamCity join other hosted-CI annotations without weakening terminal-safety guarantees.
+**Expected outcome:** both Azure display and structured failure commands are summarized, with precise locations retained where the CI platform supplies them.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored TeamCity build-problem message through the installed CLI in JSON mode.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored structured Azure error through the installed CLI in JSON mode.

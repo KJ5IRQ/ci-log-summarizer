@@ -71,6 +71,27 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(4, empty.source_line)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_structured_azure_errors_with_locations_and_filters_other_types(self) -> None:
+        summary = summarize_text(
+            "setup\n"
+            "\x1b[31m##vso[task.logissue type=error;sourcepath=src/main.py;linenumber=12;columnnumber=4;] deployment failed\x1b[0m\n"
+            "##vso[task.logissue type=error;sourcepath=src/main.py;linenumber=12;columnnumber=4;] deployment failed\n"
+            "##vso[task.logissue type=warning;sourcepath=src/main.py;linenumber=99;] ignored\n"
+            "##vso[task.logissue type=error;sourcepath=src/only.py;]\n",
+            context_lines=1,
+        )
+        self.assertEqual(2, len(summary.events))
+        failure, empty = summary.events
+        self.assertEqual("azure-error", failure.kind)
+        self.assertEqual("deployment failed", failure.message)
+        self.assertEqual("src/main.py:12:4", failure.location)
+        self.assertEqual(2, failure.source_line)
+        self.assertEqual(("setup",), failure.context)
+        self.assertEqual("Azure DevOps error", empty.message)
+        self.assertEqual("src/only.py", empty.location)
+        self.assertEqual(5, empty.source_line)
+        self.assert_safe_event_values(summary)
+
     def test_extracts_teamcity_build_problems_with_strict_escape_handling(self) -> None:
         summary = summarize_text(
             "setup\n"
@@ -367,6 +388,17 @@ class CliTests(unittest.TestCase):
         self.assertEqual("azure-error", event["kind"])
         self.assertEqual("deployment failed", event["message"])
         self.assertEqual(1, event["source_line"])
+
+    def test_cli_json_extracts_colored_structured_azure_error_safely(self) -> None:
+        log = self.root / "azure-structured.log"
+        log.write_text("\x1b[31m##vso[task.logissue type=error;sourcepath=src/main.py;linenumber=12;columnnumber=4;] deployment failed\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("azure-error", event["kind"])
+        self.assertEqual("deployment failed", event["message"])
+        self.assertEqual("src/main.py:12:4", event["location"])
 
     def test_cli_json_extracts_colored_teamcity_build_problem_safely(self) -> None:
         log = self.root / "teamcity.log"
