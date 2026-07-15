@@ -42,6 +42,26 @@ class ParserTests(unittest.TestCase):
         self.assertEqual("tests/test_api.py:7:2", summary.events[1].location)
         self.assertEqual(4, len(summary.events))
 
+    def test_extracts_pytest_error_summaries_without_matching_generic_errors(self) -> None:
+        summary = summarize_text(
+            "setup\n"
+            "\x1b[31mERROR tests/test_collect.py\x1b[0m\n"
+            "ERROR tests/test_collect.py\n"
+            "ERROR tests/test_fixture.py::db - fixture setup failed\n"
+            "ERROR build.log\n"
+            "ERROR not-a-test.pyc\n",
+            context_lines=1,
+        )
+        self.assertEqual(2, len(summary.events))
+        collection, fixture = summary.events
+        self.assertEqual("pytest-error", collection.kind)
+        self.assertEqual("pytest collection error", collection.message)
+        self.assertEqual("tests/test_collect.py", collection.location)
+        self.assertEqual(("setup",), collection.context)
+        self.assertEqual("fixture setup failed", fixture.message)
+        self.assertEqual("tests/test_fixture.py::db", fixture.location)
+        self.assert_safe_event_values(summary)
+
     def test_github_annotation_decodes_values_once_and_sanitizes_decoded_controls(self) -> None:
         summary = summarize_text(
             "::error file=src%2Cgenerated%25.c,line=14,col=3::bad%0Amessage%1b]52;c;clipboard-secret%07%20literal%250A\n"
@@ -447,6 +467,18 @@ class CliTests(unittest.TestCase):
         self.assertEqual("compiler-error", event["kind"])
         self.assertEqual("src/main.rs:2:5", event["location"])
         self.assertEqual("E0425: cannot find value `missing` in this scope", event["message"])
+        self.assertEqual(1, event["source_line"])
+
+    def test_cli_json_extracts_colored_pytest_error_safely(self) -> None:
+        log = self.root / "pytest-error.log"
+        log.write_text("\x1b[31mERROR tests/test_collect.py\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("pytest-error", event["kind"])
+        self.assertEqual("pytest collection error", event["message"])
+        self.assertEqual("tests/test_collect.py", event["location"])
         self.assertEqual(1, event["source_line"])
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:

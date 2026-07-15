@@ -22,7 +22,7 @@ serializing JSON, or printing.
   `pkg/main.go:12:4: undefined: name`.
 - Rust two-line diagnostics such as `error[E0425]: ...` followed immediately by
   `--> src/main.rs:12:4`.
-- pytest `FAILED nodeid - message` summary entries.
+- pytest `FAILED nodeid - message` and `ERROR test.py` short-summary entries.
 - unittest `FAIL:` and `ERROR:` summaries.
 
 Duplicate diagnostics are collapsed within each log. Context retains only a

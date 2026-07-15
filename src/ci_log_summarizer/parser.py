@@ -22,6 +22,7 @@ GO_COMPILER_ERROR = re.compile(r"^(?P<file>.+\.go):(?P<line>\d+):(?P<column>\d+)
 RUST_ERROR_HEADER = re.compile(r"^error(?:\[(?P<code>[A-Z]\d+)\])?:\s*(?P<message>.+)$", re.IGNORECASE)
 RUST_LOCATION = re.compile(r"^\s*-->\s+(?P<file>.+):(?P<line>\d+):(?P<column>\d+)\s*$")
 PYTEST_FAILURE = re.compile(r"^FAILED\s+(?P<node>\S+)\s+-\s+(?P<message>.+)$")
+PYTEST_ERROR = re.compile(r"^ERROR\s+(?P<node>\S+\.py(?:::\S+)?)(?:\s+-\s+(?P<message>.+))?$")
 UNITTEST_FAILURE = re.compile(r"^(?P<kind>FAIL|ERROR):\s+(?P<test>.+)$")
 
 
@@ -148,6 +149,9 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profi
         return _compiler_event(match, source_line, context)
     if match := PYTEST_FAILURE.match(line):
         return Event("pytest-failure", match.group("message").strip(), source_line, match.group("node"), context)
+    if match := PYTEST_ERROR.match(line):
+        message = match.group("message")
+        return Event("pytest-error", message.strip() if message else "pytest collection error", source_line, match.group("node"), context)
     if match := UNITTEST_FAILURE.match(line):
         return Event(f"unittest-{match.group('kind').lower()}", match.group("test").strip(), source_line, None, context)
     if profile:
