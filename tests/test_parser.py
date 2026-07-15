@@ -11,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from ci_log_summarizer import summarize_lines as public_summarize_lines
+from ci_log_summarizer import __version__, summarize_lines as public_summarize_lines
 from ci_log_summarizer.cli import build_parser, main
 from ci_log_summarizer.parser import LogReadError, summarize_file, summarize_lines, summarize_text
 from ci_log_summarizer.profile import ProfileError, load_profile
@@ -387,6 +387,12 @@ class CliTests(unittest.TestCase):
         self.assertIn("usage: ci-log-summarizer", stderr.getvalue())
         self.assertNotIn("clipboard-secret", stderr.getvalue())
         self.assert_terminal_safe_output(stderr.getvalue())
+
+    def test_cli_version_matches_package_version_without_log_operands(self) -> None:
+        result = self.run_cli("--version")
+        self.assertEqual(0, result.returncode)
+        self.assertEqual(f"ci-log-summarizer {__version__}\n", result.stdout)
+        self.assertEqual("", result.stderr)
 
     def test_stdin_iteration_error_is_safe_in_text_and_json(self) -> None:
         class BrokenStdin:

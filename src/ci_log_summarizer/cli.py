@@ -9,6 +9,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
+from . import __version__
 from .model import Event
 from .parser import LogReadError, summarize_file, summarize_lines
 from .profile import ProfileError, load_profile
@@ -49,6 +50,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--context", type=_nonnegative, default=3, help="preceding lines retained per event (default: 3)")
     parser.add_argument("--max-events", type=_nonnegative, default=100, help="maximum unique events per log (default: 100)")
     parser.add_argument("--profile", metavar="FILE", help="strict JSON custom-diagnostic profile")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     return parser
 
 

@@ -1,21 +1,22 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The CLI and parser hardening work is complete. The documented API has one mismatch: README calls `summarize_lines(iterable, ...)` public, but the package root does not export it even though it exports the older text/file wrappers. Consumers following the public API description receive an import failure.
+The parser, safety boundaries, CLI, and documented streaming API are complete. The remaining release-quality gap is basic version discoverability: the package metadata has a version, but users and CI cannot ask the CLI or Python package which build they are running.
 
-## 1–11. Terminal safety, streaming, profiles, GitHub annotations, compiler formats, stdin, argparse, and file validation — complete
+## 1–12. Terminal safety, streaming, profiles, diagnostics, CLI safety, file validation, and package API consistency — complete
 
-Implemented in commits through `7b02438`.
+Implemented in commits through `95e1bb7`.
 
-## 12. Export the documented streaming API from the package root — complete
+## 13. Expose a single package version through CLI and Python API — complete
 
-**Priority:** high — public documentation and the importable API must agree, especially for the streaming entry point that makes this package practical for large CI logs.
+**Priority:** medium — reproducible CI troubleshooting requires identifying the installed summarizer version without inspecting environment metadata manually.
 
-**Files:** `src/ci_log_summarizer/__init__.py`, `tests/test_parser.py`, `README.md`.
+**Files:** `src/ci_log_summarizer/__init__.py`, `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
 
-- Re-export `summarize_lines` and include it in `__all__`, alongside the existing `summarize_text` and `summarize_file` wrappers.
-- Add an API regression importing it from `ci_log_summarizer` and exercising a single-pass iterable through the public import.
-- Add a concise API import example to README without changing behavior or schemas.
+- Define the package version once in the Python package, matching project metadata, and export it as `__version__`.
+- Add standard argparse `--version` behavior using the fixed safe program label; it must return exit status 0 and avoid requiring log operands.
+- Add package and subprocess regressions proving the CLI version text matches the exported API value.
+- Document both version-discovery paths.
 
-**Expected outcome:** the documented streaming API is directly usable from the package root and remains consistent with the CLI implementation.
+**Expected outcome:** users can reliably record the exact CLI/package version in CI reports and support requests.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`; execute a package-root import and summarize a streamed failure.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, `.venv/bin/ci-log-summarizer --version`, and `PYTHONPATH=src python -c 'import ci_log_summarizer; print(ci_log_summarizer.__version__)'`.
