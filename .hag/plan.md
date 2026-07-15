@@ -1,22 +1,22 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The parser, safety boundaries, CLI, and documented streaming API are complete. The remaining release-quality gap is basic version discoverability: the package metadata has a version, but users and CI cannot ask the CLI or Python package which build they are running.
+The public version API and CLI are complete, but review found the version still duplicated: `pyproject.toml` and `__version__` both contain `0.1.0`. That can drift at the next release, violating the single-version promise.
 
-## 1–12. Terminal safety, streaming, profiles, diagnostics, CLI safety, file validation, and package API consistency — complete
+## 1–13. Terminal safety, streaming, profiles, diagnostics, CLI safety, API exports, and version discovery — complete
 
-Implemented in commits through `95e1bb7`.
+Implemented in commits through `1c74bb0`.
 
-## 13. Expose a single package version through CLI and Python API — complete
+## 14. Make package `__version__` the build metadata source of truth — complete
 
-**Priority:** medium — reproducible CI troubleshooting requires identifying the installed summarizer version without inspecting environment metadata manually.
+**Priority:** medium — release metadata and runtime version reporting must be mechanically coupled so a future version bump cannot silently split them.
 
-**Files:** `src/ci_log_summarizer/__init__.py`, `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
+**Files:** `pyproject.toml`, `tests/test_parser.py`, `README.md`.
 
-- Define the package version once in the Python package, matching project metadata, and export it as `__version__`.
-- Add standard argparse `--version` behavior using the fixed safe program label; it must return exit status 0 and avoid requiring log operands.
-- Add package and subprocess regressions proving the CLI version text matches the exported API value.
-- Document both version-discovery paths.
+- Configure setuptools dynamic project version metadata from `ci_log_summarizer.__version__`; remove the duplicated literal project version.
+- Keep the existing runtime `__version__` and CLI behavior unchanged.
+- Add a regression checking installed distribution metadata equals the package version.
+- Document that build metadata derives from the package version.
 
-**Expected outcome:** users can reliably record the exact CLI/package version in CI reports and support requests.
+**Expected outcome:** package import, CLI `--version`, and installed distribution metadata always identify the same build from one source.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, `.venv/bin/ci-log-summarizer --version`, and `PYTHONPATH=src python -c 'import ci_log_summarizer; print(ci_log_summarizer.__version__)'`.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, `.venv/bin/pip install -e .`, and compare `importlib.metadata.version('ci-log-summarizer')` with `ci_log_summarizer.__version__`.

@@ -76,7 +76,7 @@ summary = summarize_lines(producer_lines(), context_lines=3, max_events=100)
 ```
 
 Discover the installed version with `ci-log-summarizer --version` or
-`ci_log_summarizer.__version__`.
+`ci_log_summarizer.__version__`. Build metadata derives from that package value.
 
 ## Development
 

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from importlib.metadata import version as distribution_version
 from pathlib import Path
 from unittest.mock import patch
 
@@ -134,6 +135,9 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(1, len(summary.events))
         self.assertEqual("unittest-fail", summary.events[0].kind)
         self.assertEqual(2, summary.events[0].source_line)
+
+    def test_distribution_metadata_matches_package_version(self) -> None:
+        self.assertEqual(__version__, distribution_version("ci-log-summarizer"))
 
     def test_invalid_utf8_during_streamed_file_read_is_a_log_read_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
