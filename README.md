@@ -60,7 +60,8 @@ without closing it and is labeled `<stdin>`; it may be specified once. Files are
 read incrementally, and the public `summarize_lines(iterable, ...)` API likewise
 keeps only the configured preceding context and event limit in memory. File,
 profile, standard-input read errors, and invalid-invocation diagnostics are
-normalized before rendering.
+normalized before rendering. For regular files, `--max-events 0` suppresses
+reports but still validates the complete UTF-8 stream and reports read failures.
 
 ## Development
 

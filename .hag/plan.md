@@ -1,22 +1,23 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-All log, filename, profile, stdin, and compiler-format work is complete. One terminal-safety edge remains outside those paths: argparse includes unrecognized positional text verbatim in usage errors. An invalid invocation carrying an OSC/CSI argument can therefore inject controls into stderr.
+The terminal-safety and parser work is complete. A streaming regression remains: `summarize_file(..., max_events=0)` opens a file but returns before iterating it, so malformed UTF-8 is silently accepted as a clean log. Before streaming, the compatibility path decoded the complete file even with an event limit of zero; unreadable files must still be exit-2 failures.
 
-## 1–8. Terminal safety, streaming, profiles, GitHub annotations, compiler formats, and stdin safety — complete
+## 1–9. Terminal safety, streaming, profiles, GitHub annotations, compiler formats, stdin, and argparse safety — complete
 
-Implemented in commits `c6a9e11`, `4485bd3`, `1dffae1`, `4ed1b5c`, `3c1825d`, `e8cbe16`, `3d70e1f`, and `df85614`.
+Implemented in commits through `03f880e`.
 
-## 9. Sanitize argparse usage-error arguments — complete
+## 10. Preserve streamed-file decode failures when max-events is zero — complete
 
-**Priority:** highest — terminal-safe output must include invalid invocation handling, not only normal report/error paths.
+**Priority:** highest — an invalid UTF-8 log currently exits cleanly when `--max-events 0`, contradicting unreadable-log semantics and the prior behavior.
 
-**Files:** `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
+**Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Use the existing shared normalizer for argparse error messages before the standard formatter writes stderr; preserve argparse’s usage text, exit status 2, and ordinary diagnostics.
-- Do not add a separate sanitizer or alter valid command behavior.
-- Add a subprocess regression passing an OSC-bearing unknown argument. Assert exit 2, useful unrecognized-argument text, no payload, and no ESC/C0/C1 controls in stderr.
-- Document that invalid-invocation diagnostics are also normalized.
+- When `summarize_file` receives `max_events=0`, iterate the explicitly opened UTF-8 stream solely to validate reads and decoding, while retaining no events or context.
+- Preserve existing negative-option validation and `LogReadError` wrapping for open and iteration failures.
+- Keep `summarize_lines(..., max_events=0)` non-consuming for callers that deliberately supply an arbitrary iterable; this change is specifically file-read correctness.
+- Add direct and CLI JSON regressions for invalid UTF-8 files with zero max events, plus a valid zero-limit file case.
+- Document that max-events limits reports, not UTF-8/read validation for regular files.
 
-**Expected outcome:** every CLI stdout/stderr path, including argparse failures before normal parsing begins, is safe to render.
+**Expected outcome:** every regular-file read failure remains an exit-2 error regardless of event limit, without restoring whole-file memory usage.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`; invoke the installed CLI with a control-bearing unknown argument and inspect its inert exit-2 diagnostic.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`.

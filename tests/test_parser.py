@@ -134,6 +134,11 @@ class ParserTests(unittest.TestCase):
             log.write_bytes(b"setup\nFAIL: test_invalid\n\xff")
             with self.assertRaisesRegex(LogReadError, r"cannot read invalid\.log"):
                 summarize_file(log)
+            with self.assertRaisesRegex(LogReadError, r"cannot read invalid\.log"):
+                summarize_file(log, max_events=0)
+            valid = Path(directory) / "valid.log"
+            valid.write_text("FAIL: test_suppressed\n", encoding="utf-8")
+            self.assertEqual((), summarize_file(valid, max_events=0).events)
 
     def test_checked_in_profile_extracts_custom_diagnostic(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -232,6 +237,14 @@ class CliTests(unittest.TestCase):
         self.assertEqual(2, missing.returncode)
         self.assertEqual("", missing.stderr)
         self.assertEqual("read-error", json.loads(missing.stdout)["logs"][0]["error"]["code"])
+
+    def test_zero_event_limit_still_reports_invalid_utf8_files(self) -> None:
+        invalid = self.root / "invalid.log"
+        invalid.write_bytes(b"FAIL: test_invalid\n\xff")
+        result = self.run_cli("--format", "json", "--max-events", "0", str(invalid))
+        self.assertEqual(2, result.returncode)
+        self.assertEqual("", result.stderr)
+        self.assertEqual("read-error", json.loads(result.stdout)["logs"][0]["error"]["code"])
 
     def test_invalid_profile_is_clean_exit_two(self) -> None:
         log = self.root / "ci.log"

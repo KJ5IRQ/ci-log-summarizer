@@ -131,8 +131,17 @@ def summarize_text(text: str, *, context_lines: int = 3, max_events: int = 100, 
 
 def summarize_file(path: str | Path, *, context_lines: int = 3, max_events: int = 100, profile: Profile | None = None) -> Summary:
     source = Path(path)
+    if context_lines < 0 or max_events < 0:
+        raise ValueError("context_lines and max_events must be non-negative")
     try:
         with source.open(encoding="utf-8") as log:
+            if max_events == 0:
+                # The report limit must not turn malformed files into clean
+                # logs. Iteration validates UTF-8 and deferred read errors
+                # without retaining any input data.
+                for _ in log:
+                    pass
+                return Summary(())
             return summarize_lines(log, context_lines=context_lines, max_events=max_events, profile=profile)
     except (OSError, UnicodeDecodeError) as error:
         name = safe_label(source.name, "<unnamed log>")
