@@ -12,7 +12,7 @@ from typing import Any
 from .model import Event
 from .parser import LogReadError, summarize_file, summarize_lines
 from .profile import ProfileError, load_profile
-from .sanitize import safe_label
+from .sanitize import safe_error_detail, safe_label
 
 
 def _nonnegative(value: str) -> int:
@@ -65,7 +65,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             else:
                 summary = summarize_file(value, context_lines=args.context, max_events=args.max_events, profile=profile)
         except (OSError, UnicodeDecodeError) as error:
-            error = LogReadError(f"cannot read <stdin>: {error}")
+            error = LogReadError(f"cannot read <stdin>: {safe_error_detail(error)}")
             reports.append({"log": _label(value), "error": {"code": "read-error", "message": str(error)}})
             failed_read = True
             continue

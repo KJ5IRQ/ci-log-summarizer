@@ -1,39 +1,22 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-Terminal safety, streaming, GitHub Actions escaping, and MSVC support are complete. A practical remaining format gap is Go: `go build`/`go test` compiler failures normally use `file.go:line:column: message` without the word `error`, so the existing conventional matcher omits them.
+All parser formats and prior terminal-safety work are complete. Review found one remaining inconsistent error path: an `OSError` or decode failure raised while iterating `sys.stdin` is interpolated with raw `str(error)`, unlike file and profile errors that use `safe_error_detail`. An unusual stdin backend can therefore still place terminal controls in output.
 
-## 1. Sanitize untrusted log text and recognize colorized diagnostics — complete
+## 1–6. Log safety, streaming, filename safety, GitHub escaping, MSVC, and Go diagnostics — complete
 
-Implemented in commits `c6a9e11` and `4485bd3`.
+Implemented in commits `c6a9e11`, `4485bd3`, `1dffae1`, `4ed1b5c`, `3c1825d`, and `e8cbe16`.
 
-## 2. Stream large logs and support standard input — complete
+## 7. Apply safe error rendering to stdin iteration failures — complete
 
-Implemented in commit `4485bd3`.
+**Priority:** highest — the CLI promises terminal-safe output, and stdin has one remaining exception-rendering path outside the shared sanitizer.
 
-## 3. Sanitize externally supplied filenames in every user-visible diagnostic — complete
+**Files:** `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
 
-Implemented in commit `1dffae1`.
+- Replace raw stdin exception interpolation with the existing shared `safe_error_detail` helper while retaining the stable `<stdin>` label and read-error schema.
+- Add a regression with an iterable stdin surrogate that raises an `OSError` containing OSC/CSI controls. Exercise both text stderr and JSON report paths through `cli.main` with redirected streams.
+- Assert the emitted messages retain a useful safe detail and contain no ESC/C0/C1 controls or injected payload.
+- Document that read errors from stdin receive the same normalization treatment as file/profile errors.
 
-## 4. Decode GitHub Actions annotation escaping without weakening terminal safety — complete
+**Expected outcome:** all error rendering paths, including unusual stdin reader failures, are terminal-safe.
 
-Implemented in commit `4ed1b5c`.
-
-## 5. Recognize Microsoft Visual C++ diagnostics — complete
-
-Implemented in commit `3c1825d`: parenthesized MSVC locations, error codes, fatal errors, colors, and JSON coverage are supported.
-
-## 6. Recognize Go compiler diagnostics — complete
-
-**Priority:** high — Go CI reports compiler failures without an `error:` token, making a common failure class invisible to the current tool.
-
-**Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
-
-- Add a narrowly scoped matcher for Go source diagnostics in the form `path.go:line:column: message`, including paths containing Windows drive prefixes.
-- Emit the existing `compiler-error` event kind with `file:line:column` location and the original useful message; retain existing GCC/Clang precedence for diagnostics that already contain `error:`.
-- Apply the matcher only after shared normalization, so ANSI-colored Go output remains recognized and terminal-safe.
-- Add parser and subprocess JSON tests for ordinary and colored Go diagnostics, preserving contexts, line numbers, schema, and output-safety guarantees.
-- Document Go syntax in the recognized compiler formats.
-
-**Expected outcome:** Go compiler errors are summarized consistently with C/C++ errors without broad, noisy matching of arbitrary colon-delimited log lines.
-
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored Go diagnostic through the installed CLI in JSON mode.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`.

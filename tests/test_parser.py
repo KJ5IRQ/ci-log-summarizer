@@ -1,13 +1,17 @@
 from __future__ import annotations
 
+import io
 import json
 import os
 import subprocess
 import sys
 import tempfile
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
+from unittest.mock import patch
 
+from ci_log_summarizer.cli import main
 from ci_log_summarizer.parser import LogReadError, summarize_file, summarize_lines, summarize_text
 from ci_log_summarizer.profile import ProfileError, load_profile
 
@@ -305,6 +309,29 @@ class CliTests(unittest.TestCase):
         result = self.run_cli("-", "-", input_text="FAIL: test_unused\n")
         self.assertEqual(2, result.returncode)
         self.assertIn("at most one '-' log operand", result.stderr)
+
+    def test_stdin_iteration_error_is_safe_in_text_and_json(self) -> None:
+        class BrokenStdin:
+            def __iter__(self) -> "BrokenStdin":
+                return self
+
+            def __next__(self) -> str:
+                raise OSError(5, "\x1b]52;c;clipboard-secret\x07input failed")
+
+        for args, expect_json in ((["-"], False), (["--format", "json", "-"], True)):
+            stdout = io.StringIO()
+            stderr = io.StringIO()
+            with patch("ci_log_summarizer.cli.sys.stdin", BrokenStdin()), redirect_stdout(stdout), redirect_stderr(stderr):
+                self.assertEqual(2, main(args))
+            output = stdout.getvalue() if expect_json else stderr.getvalue()
+            self.assertNotIn("clipboard-secret", output)
+            self.assertIn("cannot read <stdin>: input failed", output)
+            self.assert_terminal_safe_output(output)
+            if expect_json:
+                self.assertEqual("read-error", json.loads(output)["logs"][0]["error"]["code"])
+                self.assertEqual("", stderr.getvalue())
+            else:
+                self.assertEqual("", stdout.getvalue())
 
     def test_same_basename_reports_have_stable_serialized_order(self) -> None:
         alpha = self.root / "alpha" / "ci.log"
