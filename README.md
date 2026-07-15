@@ -91,3 +91,6 @@ python -m venv .venv
 .venv/bin/pip install -e .
 .venv/bin/ci-log-summarizer --help
 ```
+
+GitHub Actions runs the unit suite, compile check, and installed CLI version
+check on Python 3.11 and 3.12 for pushes and pull requests.
