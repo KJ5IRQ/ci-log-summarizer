@@ -2,7 +2,9 @@
 
 A dependency-free Python 3.11+ CLI that extracts actionable failures from
 plain-text CI logs. It never executes commands embedded in logs, follows no
-links, and makes no network requests.
+links, and makes no network requests. Logs are untrusted text: terminal-control
+sequences (including ANSI color, hyperlinks, and clipboard controls) are
+neutralized before matching, retaining context, serializing JSON, or printing.
 
 ## Recognized diagnostics
 

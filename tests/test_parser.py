@@ -15,6 +15,18 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class ParserTests(unittest.TestCase):
+    def assert_safe_event_values(self, summary: object) -> None:
+        for event in summary.events:  # type: ignore[attr-defined]
+            values = (event.message, event.location or "", *event.context)
+            for value in values:
+                self.assertFalse(
+                    any(
+                        ord(character) < 32 and character != "\t" or 127 <= ord(character) <= 159
+                        for character in value
+                    ),
+                    repr(value),
+                )
+
     def test_extracts_common_diagnostics_with_context_and_deduplication(self) -> None:
         log = "setup started\ncompile now\nsrc/main.c:12:4: error: expected ';'\nsrc/main.c:12:4: error: expected ';'\n::error file=tests/test_api.py,line=7,col=2::assertion failed\nFAILED tests/test_api.py::test_login - AssertionError: denied\nFAIL: test_cli (tests.CliTests)\n"
         summary = summarize_text(log, context_lines=2)
@@ -52,6 +64,31 @@ class ParserTests(unittest.TestCase):
             path.write_text(json.dumps({"diagnostics": [{"kind": "x", "pattern": "^(?P<message>x)(?P<other>y)$"}]}), encoding="utf-8")
             with self.assertRaisesRegex(ProfileError, "unsupported named groups"):
                 load_profile(path)
+
+    def test_ansi_and_osc_controls_are_removed_before_matching_and_context(self) -> None:
+        log = (
+            "before\x1b]52;c;clipboard-secret\x07\x00\n"
+            "\x1b]8;;https://untrusted.example/\x1b\\\x1b[31msrc/main.c:12:4: error:\x1b[0m bad\x1b]8;;\x1b\\\n"
+            "after\x9d52;c;another-secret\x9c\n"
+        )
+        summary = summarize_text(log, context_lines=1)
+        self.assertEqual(1, len(summary.events))
+        event = summary.events[0]
+        self.assertEqual("compiler-error", event.kind)
+        self.assertEqual("src/main.c:12:4", event.location)
+        self.assertEqual("bad", event.message)
+        self.assertEqual(("before",), event.context)
+        self.assert_safe_event_values(summary)
+
+    def test_malformed_controls_do_not_survive_and_colored_profile_matches(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            profile_file = Path(directory) / "profile.json"
+            profile_file.write_text(json.dumps({"diagnostics": [{"kind": "lint-error", "pattern": "^LINT (?P<location>[^:]+): (?P<message>.+)$"}]}), encoding="utf-8")
+            summary = summarize_text("context\x01\x1b]52;c;partial\n\x1b[35mLINT docs/a.md: broken\x1b[", profile=load_profile(profile_file))
+        self.assertEqual(1, len(summary.events))
+        self.assertEqual("broken", summary.events[0].message)
+        self.assertEqual(("context",), summary.events[0].context)
+        self.assert_safe_event_values(summary)
 
 
 class CliTests(unittest.TestCase):
@@ -106,6 +143,22 @@ class CliTests(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertIn("non-empty list", result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_cli_neutralizes_terminal_controls_in_text_and_json(self) -> None:
+        log = self.root / "unsafe.log"
+        log.write_text("prefix\x1b]52;c;clipboard\x07\n\x1b[31msrc/main.c:8: error: bad\x1b[0m\x1b]8;;https://bad.example/\x1b\\\n", encoding="utf-8")
+        text_result = self.run_cli(str(log))
+        json_result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, text_result.returncode)
+        self.assertEqual(1, json_result.returncode)
+        for output in (text_result.stdout, json_result.stdout):
+            self.assertNotIn("\x1b", output)
+            self.assertNotIn("clipboard", output)
+            self.assertNotIn("https://bad.example", output)
+            self.assertFalse(
+                any(ord(character) < 32 and character != "\n" or 127 <= ord(character) <= 159 for character in output),
+                repr(output),
+            )
 
 
 if __name__ == "__main__":

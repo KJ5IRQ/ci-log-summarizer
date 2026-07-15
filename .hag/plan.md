@@ -2,7 +2,7 @@
 
 The parser and custom-profile MVP are complete and its seven tests pass. The next useful work is to make it safe and practical for real CI logs: today text mode writes attacker-controlled terminal escape sequences back to the operator, colorized diagnostics are missed, and every input is loaded fully into memory.
 
-## 1. Sanitize untrusted log text and recognize colorized diagnostics
+## 1. Sanitize untrusted log text and recognize colorized diagnostics — complete
 
 **Priority:** highest — this is a terminal-injection boundary, not cosmetic cleanup.
 
