@@ -13,6 +13,7 @@ from .profile import Profile
 from .sanitize import normalize_text, safe_error_detail, safe_label
 
 GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.*)$")
+AZURE_ERROR = re.compile(r"^##\[error\](?P<message>.*)$", re.IGNORECASE)
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
 MSVC_ERROR = re.compile(r"^(?P<file>.+?)\((?P<line>\d+)(?:,(?P<column>\d+))?\):\s*(?:fatal\s+)?error(?:\s+[A-Z]+\d+)?:\s*(?P<message>.+)$", re.IGNORECASE)
 GO_COMPILER_ERROR = re.compile(r"^(?P<file>.+\.go):(?P<line>\d+):(?P<column>\d+):\s*(?P<message>.+)$", re.IGNORECASE)
@@ -58,6 +59,8 @@ def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profi
     if match := GITHUB_ERROR.match(line):
         message = normalize_text(unquote(match.group("message"))).strip() or "GitHub Actions error"
         return Event("github-error", message, source_line, _github_location(match.group("attributes")), context)
+    if match := AZURE_ERROR.match(line):
+        return Event("azure-error", match.group("message").strip() or "Azure Pipelines error", source_line, None, context)
     if match := COMPILER_ERROR.match(line):
         return _compiler_event(match, source_line, context)
     if match := MSVC_ERROR.match(line):

@@ -53,6 +53,24 @@ class ParserTests(unittest.TestCase):
         self.assertEqual("badmessage literal%0A", event.message)
         self.assert_safe_event_values(summary)
 
+    def test_extracts_azure_annotations_with_context_deduplication_and_empty_fallback(self) -> None:
+        summary = summarize_text(
+            "setup\n"
+            "\x1b[31m##[error] deployment failed\x1b[0m\n"
+            "##[error] deployment failed\n"
+            "##[error]\n",
+            context_lines=1,
+        )
+        self.assertEqual(2, len(summary.events))
+        failure, empty = summary.events
+        self.assertEqual("azure-error", failure.kind)
+        self.assertEqual("deployment failed", failure.message)
+        self.assertEqual(2, failure.source_line)
+        self.assertEqual(("setup",), failure.context)
+        self.assertEqual("Azure Pipelines error", empty.message)
+        self.assertEqual(4, empty.source_line)
+        self.assert_safe_event_values(summary)
+
     def test_extracts_msvc_compiler_errors_with_and_without_columns(self) -> None:
         summary = summarize_text(
             "build started\n"
@@ -318,6 +336,17 @@ class CliTests(unittest.TestCase):
         event = json.loads(result.stdout)["logs"][0]["events"][0]
         self.assertEqual("src,generated%.c:14:3", event["location"])
         self.assertEqual("badmessage", event["message"])
+
+    def test_cli_json_extracts_colored_azure_annotation_safely(self) -> None:
+        log = self.root / "azure.log"
+        log.write_text("\x1b[31m##[error] deployment failed\x1b[0m\n", encoding="utf-8")
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("azure-error", event["kind"])
+        self.assertEqual("deployment failed", event["message"])
+        self.assertEqual(1, event["source_line"])
 
     def test_cli_json_extracts_colored_msvc_diagnostic_safely(self) -> None:
         log = self.root / "msvc.log"

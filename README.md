@@ -12,6 +12,7 @@ serializing JSON, or printing.
 - GitHub Actions `::error` annotations, including percent-escaped property and
   message values (such as `%2C` in a filename). Decoded controls are neutralized
   before they can enter a report.
+- Azure Pipelines `##[error]message` annotations.
 - Conventional GCC/Clang compiler diagnostics such as
   `src/main.c:12:4: error: ...`, plus MSVC diagnostics such as
   `src\\main.cpp(12,4): error C2143: ...`, and Go diagnostics such as

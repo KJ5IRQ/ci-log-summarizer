@@ -1,22 +1,23 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The public version API and CLI are complete, but review found the version still duplicated: `pyproject.toml` and `__version__` both contain `0.1.0`. That can drift at the next release, violating the single-version promise.
+The parser, safety boundaries, streaming API, and release metadata are complete. A common CI-provider format remains unsupported: Azure Pipelines emits failure annotations as `##[error]message`, which are currently omitted despite serving the same role as GitHub Actions `::error` commands.
 
-## 1–13. Terminal safety, streaming, profiles, diagnostics, CLI safety, API exports, and version discovery — complete
+## 1–14. Terminal safety, streaming, profiles, diagnostics, CLI safety, package API, and release metadata — complete
 
-Implemented in commits through `1c74bb0`.
+Implemented in commits through `65b2a76`.
 
-## 14. Make package `__version__` the build metadata source of truth — complete
+## 15. Recognize Azure Pipelines error annotations — complete
 
-**Priority:** medium — release metadata and runtime version reporting must be mechanically coupled so a future version bump cannot silently split them.
+**Priority:** high — Azure Pipelines users receive explicit `##[error]` failure markers, and excluding them makes the tool needlessly GitHub-specific.
 
-**Files:** `pyproject.toml`, `tests/test_parser.py`, `README.md`.
+**Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-- Configure setuptools dynamic project version metadata from `ci_log_summarizer.__version__`; remove the duplicated literal project version.
-- Keep the existing runtime `__version__` and CLI behavior unchanged.
-- Add a regression checking installed distribution metadata equals the package version.
-- Document that build metadata derives from the package version.
+- Add a deterministic full-line matcher for Azure Pipelines `##[error]message` annotations.
+- Emit an `azure-error` event with the existing source-line/context/deduplication semantics and a nonempty fallback message for an empty annotation.
+- Run it after shared normalization so ANSI-colored lines and embedded terminal controls remain safe.
+- Add parser and subprocess JSON regressions for ordinary and colored Azure errors, context, empty messages, deduplication, and terminal-safe serialized output.
+- Document Azure Pipelines annotation support alongside GitHub Actions.
 
-**Expected outcome:** package import, CLI `--version`, and installed distribution metadata always identify the same build from one source.
+**Expected outcome:** explicit failure markers from both major hosted CI providers are summarized consistently without additional dependencies or network access.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, `.venv/bin/pip install -e .`, and compare `importlib.metadata.version('ci-log-summarizer')` with `ci_log_summarizer.__version__`.
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, and pipe a colored `##[error]` line through the installed CLI in JSON mode.
