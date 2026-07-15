@@ -62,6 +62,8 @@ keeps only the configured preceding context and event limit in memory. File,
 profile, standard-input read errors, and invalid-invocation diagnostics are
 normalized before rendering. For regular files, `--max-events 0` suppresses
 reports but still validates the complete UTF-8 stream and reports read failures.
+Usage and error output always identify the tool with the fixed
+`ci-log-summarizer` label.
 
 ## Development
 

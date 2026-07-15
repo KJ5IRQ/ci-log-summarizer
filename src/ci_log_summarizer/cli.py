@@ -43,7 +43,7 @@ class _SafeArgumentParser(argparse.ArgumentParser):
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = _SafeArgumentParser(description="Extract common failures from plain-text CI logs without executing them.")
+    parser = _SafeArgumentParser(prog="ci-log-summarizer", description="Extract common failures from plain-text CI logs without executing them.")
     parser.add_argument("logs", nargs="+", metavar="LOG")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--context", type=_nonnegative, default=3, help="preceding lines retained per event (default: 3)")

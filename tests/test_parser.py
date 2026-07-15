@@ -11,7 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
-from ci_log_summarizer.cli import main
+from ci_log_summarizer.cli import build_parser, main
 from ci_log_summarizer.parser import LogReadError, summarize_file, summarize_lines, summarize_text
 from ci_log_summarizer.profile import ProfileError, load_profile
 
@@ -370,6 +370,16 @@ class CliTests(unittest.TestCase):
         self.assertIn("unrecognized arguments: --unknown", result.stderr)
         self.assertNotIn("clipboard-secret", result.stderr)
         self.assert_terminal_safe_output(result.stderr)
+
+    def test_control_bearing_program_name_cannot_enter_usage_error(self) -> None:
+        stderr = io.StringIO()
+        with patch.object(sys, "argv", ["\x1b]52;c;clipboard-secret\x07runner"]), redirect_stderr(stderr):
+            with self.assertRaises(SystemExit) as raised:
+                build_parser().error("forced error")
+        self.assertEqual(2, raised.exception.code)
+        self.assertIn("usage: ci-log-summarizer", stderr.getvalue())
+        self.assertNotIn("clipboard-secret", stderr.getvalue())
+        self.assert_terminal_safe_output(stderr.getvalue())
 
     def test_stdin_iteration_error_is_safe_in_text_and_json(self) -> None:
         class BrokenStdin:
