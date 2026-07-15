@@ -11,6 +11,7 @@ from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 from unittest.mock import patch
 
+from ci_log_summarizer import summarize_lines as public_summarize_lines
 from ci_log_summarizer.cli import build_parser, main
 from ci_log_summarizer.parser import LogReadError, summarize_file, summarize_lines, summarize_text
 from ci_log_summarizer.profile import ProfileError, load_profile
@@ -127,6 +128,12 @@ class ParserTests(unittest.TestCase):
         self.assertEqual(1, len(summary.events))
         self.assertEqual(5, summary.events[0].source_line)
         self.assertEqual(("retained first", "retained second"), summary.events[0].context)
+
+    def test_package_root_exports_streaming_api(self) -> None:
+        summary = public_summarize_lines(line for line in ("setup\n", "FAIL: test_public_api\n"))
+        self.assertEqual(1, len(summary.events))
+        self.assertEqual("unittest-fail", summary.events[0].kind)
+        self.assertEqual(2, summary.events[0].source_line)
 
     def test_invalid_utf8_during_streamed_file_read_is_a_log_read_error(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

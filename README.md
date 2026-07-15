@@ -65,6 +65,16 @@ reports but still validates the complete UTF-8 stream and reports read failures.
 Usage and error output always identify the tool with the fixed
 `ci-log-summarizer` label.
 
+## Python API
+
+For incremental callers, import the streaming API from the package root:
+
+```python
+from ci_log_summarizer import summarize_lines
+
+summary = summarize_lines(producer_lines(), context_lines=3, max_events=100)
+```
+
 ## Development
 
 ```sh
