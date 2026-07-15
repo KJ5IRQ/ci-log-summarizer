@@ -1,6 +1,6 @@
 # Night Build Plan — harden and stream `ci-log-summarizer`
 
-The first two hardening tasks are complete. Review found one remaining terminal-safety boundary: log and profile filenames are rendered in CLI output and read/profile errors, but those externally supplied labels were not normalized. A malicious pathname can contain OSC/CSI bytes just as a log line can.
+The initial log, stream, and filename hardening work is complete. A review of the GitHub Actions command grammar found a correctness and safety boundary still worth fixing: command properties and messages may percent-encode commas, percent signs, and line breaks. Parsing raw properties loses escaped delimiters; decoding after the existing normalizer could reintroduce control characters into events.
 
 ## 1. Sanitize untrusted log text and recognize colorized diagnostics — complete
 
@@ -12,16 +12,20 @@ Implemented in commit `4485bd3`: `summarize_lines()` streams with bounded look-b
 
 ## 3. Sanitize externally supplied filenames in every user-visible diagnostic — complete
 
-**Priority:** highest — a terminal-safe log body is insufficient when an attacker-controlled artifact/profile name can still inject controls through CLI labels or exception text.
+Implemented in commit `1dffae1`: all user-visible log/profile labels and OS error details use the shared terminal-control normalizer and safe fallbacks.
 
-**Files:** `src/ci_log_summarizer/parser.py`, `src/ci_log_summarizer/profile.py`, `src/ci_log_summarizer/cli.py`, `tests/test_parser.py`, `README.md`.
+## 4. Decode GitHub Actions annotation escaping without weakening terminal safety — complete
 
-- Make the existing deterministic terminal-control normalization reusable for non-log text without introducing a second sanitizer.
-- Apply it to basename labels and to the source names included in `LogReadError` and `ProfileError`; ensure a safe nonempty fallback label is used if normalization removes an entire name.
-- Keep schemas and ordinary basename behavior unchanged. Preserve `<stdin>`.
-- Add subprocess regressions for OSC/CSI-bearing log and profile paths, covering text stderr and JSON report labels/error messages. Assert no C0/C1/ESC controls or payload survives.
-- Document that log and profile filenames, as well as log content, are treated as untrusted terminal text.
+**Priority:** highest — valid workflow-command annotations with escaped filenames are currently parsed incorrectly, and decoding their fields must not bypass normalization.
 
-**Expected outcome:** every CLI-controlled string that reaches stdout or stderr is safe to render in a terminal.
+**Files:** `src/ci_log_summarizer/parser.py`, `tests/test_parser.py`, `README.md`.
 
-**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v`, `python -m compileall -q src tests`, then invoke the installed CLI against a deliberately control-bearing missing filename and confirm its error is readable and inert.
+- Decode percent escapes in GitHub `::error` attribute values and message after splitting raw comma-separated attributes, so escaped commas in filenames remain part of one value.
+- Run decoded values through the existing shared normalizer before building `Event` fields. Use one non-recursive decoding pass so escaped percent literals stay literal.
+- Preserve existing schema and attribute behavior for ordinary annotations.
+- Add parser and CLI JSON regressions for escaped commas/percent signs and encoded control characters; assert extracted locations/messages are useful and every emitted value remains terminal-safe.
+- Document supported GitHub Actions annotation escaping and its safety treatment.
+
+**Expected outcome:** common escaped GitHub annotations report correct locations while encoded terminal controls cannot reach text or JSON output.
+
+**Verification:** run `PYTHONPATH=src python -m unittest discover -s tests -v` and `python -m compileall -q src tests`; run an escaped `::error` annotation through the installed CLI in JSON mode and check its decoded filename while confirming no control bytes appear.

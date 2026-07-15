@@ -36,6 +36,17 @@ class ParserTests(unittest.TestCase):
         self.assertEqual("tests/test_api.py:7:2", summary.events[1].location)
         self.assertEqual(4, len(summary.events))
 
+    def test_github_annotation_decodes_values_once_and_sanitizes_decoded_controls(self) -> None:
+        summary = summarize_text(
+            "::error file=src%2Cgenerated%25.c,line=14,col=3::bad%0Amessage%1b]52;c;clipboard-secret%07%20literal%250A\n"
+        )
+        self.assertEqual(1, len(summary.events))
+        event = summary.events[0]
+        self.assertEqual("github-error", event.kind)
+        self.assertEqual("src,generated%.c:14:3", event.location)
+        self.assertEqual("badmessage literal%0A", event.message)
+        self.assert_safe_event_values(summary)
+
     def test_limits_and_negative_arguments(self) -> None:
         self.assertEqual((), summarize_text("FAIL: test_one\n", max_events=0).events)
         with self.assertRaises(ValueError):
@@ -209,6 +220,20 @@ class CliTests(unittest.TestCase):
         self.assertEqual("", result.stdout)
         self.assertIn("cannot read profile profile.json", result.stderr)
         self.assert_terminal_safe_output(result.stderr)
+
+    def test_cli_json_decodes_and_neutralizes_github_annotation_values(self) -> None:
+        log = self.root / "escaped-github.log"
+        log.write_text(
+            "::error file=src%2Cgenerated%25.c,line=14,col=3::bad%0Amessage%1b]52;c;clipboard-secret%07\n",
+            encoding="utf-8",
+        )
+        result = self.run_cli("--format", "json", str(log))
+        self.assertEqual(1, result.returncode)
+        self.assertNotIn("clipboard-secret", result.stdout)
+        self.assert_terminal_safe_output(result.stdout)
+        event = json.loads(result.stdout)["logs"][0]["events"][0]
+        self.assertEqual("src,generated%.c:14:3", event["location"])
+        self.assertEqual("badmessage", event["message"])
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
         clean = self.run_cli("-", input_text="all green\n")

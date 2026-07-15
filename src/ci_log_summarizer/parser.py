@@ -6,6 +6,7 @@ import re
 from collections import deque
 from collections.abc import Iterable
 from pathlib import Path
+from urllib.parse import unquote
 
 from .model import Event, Summary
 from .profile import Profile
@@ -28,7 +29,10 @@ def _github_location(attributes: str | None) -> str | None:
     for part in attributes.split(","):
         key, separator, value = part.partition("=")
         if separator:
-            values[key.strip()] = value.strip()
+            # Split before decoding so a percent-escaped comma cannot create a
+            # fake attribute. Decoded values pass through the shared terminal
+            # normalizer because they may encode control bytes.
+            values[key.strip()] = normalize_text(unquote(value.strip()))
     if "file" not in values:
         return None
     location = values["file"]
@@ -41,7 +45,8 @@ def _github_location(attributes: str | None) -> str | None:
 
 def _event_for_line(line: str, source_line: int, context: tuple[str, ...], profile: Profile | None = None) -> Event | None:
     if match := GITHUB_ERROR.match(line):
-        return Event("github-error", match.group("message").strip() or "GitHub Actions error", source_line, _github_location(match.group("attributes")), context)
+        message = normalize_text(unquote(match.group("message"))).strip() or "GitHub Actions error"
+        return Event("github-error", message, source_line, _github_location(match.group("attributes")), context)
     if match := COMPILER_ERROR.match(line):
         location = f"{match.group('file')}:{match.group('line')}"
         if match.group("column"):

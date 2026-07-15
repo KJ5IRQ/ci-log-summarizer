@@ -9,7 +9,9 @@ serializing JSON, or printing.
 
 ## Recognized diagnostics
 
-- GitHub Actions `::error` annotations.
+- GitHub Actions `::error` annotations, including percent-escaped property and
+  message values (such as `%2C` in a filename). Decoded controls are neutralized
+  before they can enter a report.
 - Conventional compiler diagnostics such as `src/main.c:12:4: error: ...`.
 - pytest `FAILED nodeid - message` summary entries.
 - unittest `FAIL:` and `ERROR:` summaries.
