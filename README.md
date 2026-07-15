@@ -59,7 +59,8 @@ version 1 and basename-only log labels. `-` reads UTF-8 text from standard input
 without closing it and is labeled `<stdin>`; it may be specified once. Files are
 read incrementally, and the public `summarize_lines(iterable, ...)` API likewise
 keeps only the configured preceding context and event limit in memory. File,
-profile, and standard-input read errors are normalized before rendering.
+profile, standard-input read errors, and invalid-invocation diagnostics are
+normalized before rendering.
 
 ## Development
 

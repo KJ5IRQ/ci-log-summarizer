@@ -12,7 +12,7 @@ from typing import Any
 from .model import Event
 from .parser import LogReadError, summarize_file, summarize_lines
 from .profile import ProfileError, load_profile
-from .sanitize import safe_error_detail, safe_label
+from .sanitize import normalize_text, safe_error_detail, safe_label
 
 
 def _nonnegative(value: str) -> int:
@@ -35,8 +35,15 @@ def _event_json(event: Event) -> dict[str, Any]:
     return {"context": list(event.context), "kind": event.kind, "location": event.location, "message": event.message, "source_line": event.source_line}
 
 
+class _SafeArgumentParser(argparse.ArgumentParser):
+    """Keep invalid invocation diagnostics safe for terminal rendering."""
+
+    def error(self, message: str) -> None:
+        super().error(normalize_text(message).replace("\t", " "))
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description="Extract common failures from plain-text CI logs without executing them.")
+    parser = _SafeArgumentParser(description="Extract common failures from plain-text CI logs without executing them.")
     parser.add_argument("logs", nargs="+", metavar="LOG")
     parser.add_argument("--format", choices=("text", "json"), default="text")
     parser.add_argument("--context", type=_nonnegative, default=3, help="preceding lines retained per event (default: 3)")

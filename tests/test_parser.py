@@ -351,6 +351,13 @@ class CliTests(unittest.TestCase):
         self.assertEqual(2, result.returncode)
         self.assertIn("at most one '-' log operand", result.stderr)
 
+    def test_control_bearing_unknown_argument_is_safe_usage_error(self) -> None:
+        result = self.run_cli("--unknown", "\x1b]52;c;clipboard-secret\x07\t")
+        self.assertEqual(2, result.returncode)
+        self.assertIn("unrecognized arguments: --unknown", result.stderr)
+        self.assertNotIn("clipboard-secret", result.stderr)
+        self.assert_terminal_safe_output(result.stderr)
+
     def test_stdin_iteration_error_is_safe_in_text_and_json(self) -> None:
         class BrokenStdin:
             def __iter__(self) -> "BrokenStdin":
