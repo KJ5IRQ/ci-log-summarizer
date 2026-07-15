@@ -8,6 +8,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from .sanitize import safe_error_detail, safe_label
+
 _KIND = re.compile(r"^[a-z][a-z0-9-]{0,63}$")
 
 
@@ -31,7 +33,8 @@ def load_profile(path: str | Path) -> Profile:
     try:
         document: Any = json.loads(source.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
-        raise ProfileError(f"cannot read profile {source.name}: {error}") from error
+        name = safe_label(source.name, "<unnamed profile>")
+        raise ProfileError(f"cannot read profile {name}: {safe_error_detail(error)}") from error
     if not isinstance(document, dict) or set(document) != {"diagnostics"}:
         raise ProfileError("profile must contain only a diagnostics list")
     raw_diagnostics = document["diagnostics"]

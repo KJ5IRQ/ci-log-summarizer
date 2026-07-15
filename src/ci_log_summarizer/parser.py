@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .model import Event, Summary
 from .profile import Profile
+from .sanitize import normalize_text, safe_error_detail, safe_label
 
 GITHUB_ERROR = re.compile(r"^::error(?:\s+(?P<attributes>[^:]*))?::(?P<message>.*)$")
 COMPILER_ERROR = re.compile(r"^(?P<file>[^:\n]+):(?P<line>\d+)(?::(?P<column>\d+))?:\s*(?:fatal\s+)?error:\s*(?P<message>.+)$", re.IGNORECASE)
@@ -18,79 +19,6 @@ UNITTEST_FAILURE = re.compile(r"^(?P<kind>FAIL|ERROR):\s+(?P<test>.+)$")
 
 class LogReadError(Exception):
     """Raised when a log cannot be read as UTF-8 text."""
-
-
-def _normalize_line(line: str) -> str:
-    """Remove terminal controls from one physical log line.
-
-    Logs are untrusted. Complete CSI and string-control sequences are removed
-    as units; an incomplete CSI or string control consumes the remainder of
-    its line. Other C0/C1 controls, including stray ESC bytes, are discarded.
-    Tabs are retained because they are useful in diagnostics and harmless in
-    the plain-text output format.
-    """
-
-    normalized: list[str] = []
-    index = 0
-    length = len(line)
-    while index < length:
-        character = line[index]
-        codepoint = ord(character)
-
-        # ESC [ and C1 CSI: remove through the final byte, or fail closed at
-        # the end of an incomplete sequence.
-        if character == "\x1b" and index + 1 < length and line[index + 1] == "[":
-            index += 2
-            while index < length and not ("@" <= line[index] <= "~"):
-                index += 1
-            if index >= length:
-                break
-            index += 1
-            continue
-        if character == "\x9b":
-            index += 1
-            while index < length and not ("@" <= line[index] <= "~"):
-                index += 1
-            if index >= length:
-                break
-            index += 1
-            continue
-
-        # ESC ] and C1 OSC, plus the other ECMA-48 string controls. Their
-        # payload ends at BEL or ST (ESC \\ / C1 ST); an unterminated payload
-        # is not allowed to leak into an Event.
-        string_control = (
-            (character == "\x1b" and index + 1 < length and line[index + 1] in "]P^_")
-            or character in "\x90\x9d\x9e\x9f"
-        )
-        if string_control:
-            index += 2 if character == "\x1b" else 1
-            while index < length:
-                if line[index] in "\x07\x9c":
-                    index += 1
-                    break
-                if line[index] == "\x1b" and index + 1 < length and line[index + 1] == "\\":
-                    index += 2
-                    break
-                index += 1
-            else:
-                break
-            continue
-
-        # Consume a conventional two-byte escape sequence. For malformed
-        # escapes, dropping ESC alone still guarantees no control survives.
-        if character == "\x1b":
-            if index + 1 < length and "0" <= line[index + 1] <= "~":
-                index += 2
-            else:
-                index += 1
-            continue
-        if codepoint < 0x20 and character != "\t" or 0x7F <= codepoint <= 0x9F:
-            index += 1
-            continue
-        normalized.append(character)
-        index += 1
-    return "".join(normalized)
 
 
 def _github_location(attributes: str | None) -> str | None:
@@ -152,7 +80,7 @@ def summarize_lines(lines: Iterable[str], *, context_lines: int = 3, max_events:
             raw_line = raw_line[:-1]
         if raw_line.endswith("\r"):
             raw_line = raw_line[:-1]
-        line = _normalize_line(raw_line)
+        line = normalize_text(raw_line)
         event = _event_for_line(line, source_line, tuple(context), profile)
         if event is None:
             context.append(line)
@@ -181,4 +109,5 @@ def summarize_file(path: str | Path, *, context_lines: int = 3, max_events: int 
         with source.open(encoding="utf-8") as log:
             return summarize_lines(log, context_lines=context_lines, max_events=max_events, profile=profile)
     except (OSError, UnicodeDecodeError) as error:
-        raise LogReadError(f"cannot read {source.name}: {error}") from error
+        name = safe_label(source.name, "<unnamed log>")
+        raise LogReadError(f"cannot read {name}: {safe_error_detail(error)}") from error

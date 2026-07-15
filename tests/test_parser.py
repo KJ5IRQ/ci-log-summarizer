@@ -131,6 +131,12 @@ class CliTests(unittest.TestCase):
             check=False,
         )
 
+    def assert_terminal_safe_output(self, output: str) -> None:
+        self.assertFalse(
+            any(ord(character) < 32 and character != "\n" or 127 <= ord(character) <= 159 for character in output),
+            repr(output),
+        )
+
     def test_json_is_stable_sorted_and_returns_one_for_events(self) -> None:
         zulu = self.root / "zulu.log"
         alpha = self.root / "alpha.log"
@@ -181,6 +187,28 @@ class CliTests(unittest.TestCase):
                 any(ord(character) < 32 and character != "\n" or 127 <= ord(character) <= 159 for character in output),
                 repr(output),
             )
+
+    def test_control_bearing_missing_log_name_is_safe_in_json(self) -> None:
+        missing = self.root / "\x1b]52;c;log-clipboard-secret\x07"
+        result = self.run_cli("--format", "json", str(missing))
+        self.assertEqual(2, result.returncode)
+        self.assertEqual("", result.stderr)
+        self.assertNotIn("log-clipboard-secret", result.stdout)
+        self.assert_terminal_safe_output(result.stdout)
+        report = json.loads(result.stdout)["logs"][0]
+        self.assertEqual("<unnamed log>", report["log"])
+        self.assertIn("cannot read <unnamed log>", report["error"]["message"])
+
+    def test_control_bearing_profile_name_is_safe_in_stderr(self) -> None:
+        log = self.root / "clean.log"
+        log.write_text("all green\n", encoding="utf-8")
+        profile = self.root / "\x1b[31mprofile.json"
+        profile.write_text("{", encoding="utf-8")
+        result = self.run_cli("--profile", str(profile), str(log))
+        self.assertEqual(2, result.returncode)
+        self.assertEqual("", result.stdout)
+        self.assertIn("cannot read profile profile.json", result.stderr)
+        self.assert_terminal_safe_output(result.stderr)
 
     def test_stdin_reports_clean_and_failing_logs_in_both_formats(self) -> None:
         clean = self.run_cli("-", input_text="all green\n")

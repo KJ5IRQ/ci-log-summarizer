@@ -12,6 +12,7 @@ from typing import Any
 from .model import Event
 from .parser import LogReadError, summarize_file, summarize_lines
 from .profile import ProfileError, load_profile
+from .sanitize import safe_label
 
 
 def _nonnegative(value: str) -> int:
@@ -27,7 +28,7 @@ def _nonnegative(value: str) -> int:
 def _label(value: str) -> str:
     if value == "-":
         return "<stdin>"
-    return Path(value).name or value
+    return safe_label(Path(value).name or value, "<unnamed log>")
 
 
 def _event_json(event: Event) -> dict[str, Any]:
