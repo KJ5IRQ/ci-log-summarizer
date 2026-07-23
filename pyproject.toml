@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ci-log-summarizer"
-dynamic = ["version"]
+version = "0.1.0"
 description = "Extract deterministic failure summaries from CI logs"
 requires-python = ">=3.11"
 license = {text = "MIT"}
@@ -15,9 +15,6 @@ ci-log-summarizer = "ci_log_summarizer.cli:main"
 
 [tool.setuptools]
 package-dir = {"" = "src"}
-
-[tool.setuptools.dynamic]
-version = {attr = "ci_log_summarizer.__version__"}
 
 [tool.setuptools.packages.find]
 where = ["src"]
